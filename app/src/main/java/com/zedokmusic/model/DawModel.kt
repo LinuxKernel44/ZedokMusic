@@ -138,7 +138,13 @@ data class AutoPoint(val beat: Float, val value: Float, val shape: Int = 0)
  *  the value is [center] + [depth] x wave, kept in 0..1; [phase] is the starting point in cycles. */
 data class LfoSpec(val shape: Int = 0, val cycles: Float = 1f, val depth: Float = 0.25f, val center: Float = 0.5f, val phase: Float = 0f)
 
+/** A peak controller: the parameter follows the level of the track with engine id [source] (before its fader), mapped onto [lo]..[hi] of the parameter's range; [invert] makes loud = low (ducking).
+ *  [attackMs] / [releaseMs] set how fast it follows, [boostDb] how sensitive it is (a quiet track still moves the parameter all the way). */
+data class PeakSpec(val source: Int, val attackMs: Float = 5f, val releaseMs: Float = 150f, val lo: Float = 0f, val hi: Float = 1f, val invert: Boolean = true, val boostDb: Float = 0f)
+
 class AutoLane(val paramName: String, var paramIndex: Int) {
+    /** Not null: this lane is a peak controller (its points are ignored). */
+    var peak by androidx.compose.runtime.mutableStateOf<PeakSpec?>(null)
     val points = androidx.compose.runtime.mutableStateListOf<AutoPoint>()
     /** Not null: this lane is an LFO (its points are ignored). */
     var lfo by androidx.compose.runtime.mutableStateOf<LfoSpec?>(null)

@@ -278,6 +278,25 @@ static int lfoChecks() {
     return fails;
 }
 
+// ---- peak controller: a track's level drives a parameter of another track (ducking) ----
+static int peakChecks() {
+    int fails = 0; auto check = [&](const char* what, bool ok, double v) { printf("peak ctl: %-70s %s (%.3f)\n", what, ok ? "ok" : "FAILED", v); if (!ok) fails++; };
+    const auto rmsWin = [&](const std::vector<float>& o, double a, double b) { double sum = 0; size_t n = 0; for (size_t i = (size_t)(a * kProjectRate); i < (size_t)(b * kProjectRate) && 2 * i < o.size(); i++, n++) sum += (double)o[2 * i] * o[2 * i]; return std::sqrt(sum / std::max<size_t>(1, n)); };
+    for (int inv = 1; inv >= 0; inv--) {
+        auto ep = std::make_unique<Engine>(); Engine& e = *ep;
+        int a = e.addTrack(); e.addClip(a, tone(220, 1.0, 0.5), 0, 0, 1.0 * kProjectRate, 1.f); e.setTrackMute(a, true);   // the "kick": loud for the first second, muted so that only its level is used
+        int b = e.addTrack(); e.createNativePlugin(b, "hybrid"); notes(e, b, {{45, 0.0, 3.8, 100}});
+        int vol = -1; for (int i = 0; i < e.paramCount(b); i++) { std::string n, u; float d = 0; int st = 0; if (e.paramInfo(b, i, &n, &u, &d, &st) && n == "Volume") vol = i; }
+        AutoLane l; l.param = vol; l.peak = true; l.peakSrc = a; l.peakAtk = 5.f; l.peakRel = 100.f; l.peakLo = 0.1f; l.peakHi = 0.9f; l.peakBoost = 4.f; l.peakInv = inv != 0; e.setAutomation(b, {l});
+        std::vector<float> o; e.renderMix(0, 3 * kProjectRate, 0, o);
+        const double during = rmsWin(o, 0.40, 0.90), after = rmsWin(o, 1.60, 2.60); char t[120];
+        if (inv) { snprintf(t, sizeof t, "inverted: the plugin is ducked while the track is loud, back to full after (>= 15 dB)"); check(t, 20 * std::log10(after / during) > 15, 20 * std::log10(after / during)); }
+        else { snprintf(t, sizeof t, "not inverted: the plugin is loud with the track, quiet after (>= 15 dB)"); check(t, 20 * std::log10(during / after) > 15, 20 * std::log10(during / after)); }
+        if (inv) { const double early = rmsWin(o, 1.02, 1.08), late = rmsWin(o, 1.9, 2.0); check("release: still ducked 20-80 ms after the track stops, recovered a second later", early < 0.7 * late, early / late); }
+    }
+    return fails;
+}
+
 // ---- per-note properties (pan, fine pitch, cutoff, release) through the whole chain: project note -> engine event -> instrument ----
 static void oneNote(Engine& e, const char* plugin, int pitch, double lenSec, int8_t pan, int8_t cutoff, int8_t res, int8_t fine, int8_t release) {
     int t = e.addTrack(); e.createNativePlugin(t, plugin);
@@ -382,6 +401,7 @@ int main(int argc, char** argv) {
     fails += routingChecks();
     fails += fadeChecks();
     fails += lfoChecks();
+    fails += peakChecks();
     fails += notePropChecks();
     fails += tempoMapChecks();
     if (mode == "--update") { FILE* f = fopen(file.c_str(), "w"); if (!f) return 2; fputs(table.c_str(), f); fclose(f); printf("wrote %s\n", file.c_str()); }

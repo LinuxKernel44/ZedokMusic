@@ -13,7 +13,6 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
 namespace zedok {
-static void appendAutomation(const std::vector<AutoLane>& lanes, int64_t pos, float* last, ZkParamChange* ch, int& nc);
 
 Engine::Engine() {
     loud_.prepare(kProjectRate); for (auto& v : loudOut_) v.store(zdsp::LoudnessMeter::kNone);
@@ -23,6 +22,7 @@ Engine::Engine() {
     for (auto& m : meters_) m.store(0.f);
     for (auto& c : panicTrack_) c.store(0);
     for (auto& c : hardTrack_) c.store(0);
+    for (auto& v : trackLevel_) v.store(0.f);
     for (auto& row : fxAutoLast_) for (auto& v : row) v = NAN;
     for (auto& row : fxAutoLastOff_) for (auto& v : row) v = NAN;
 }
@@ -389,16 +389,18 @@ void Engine::mixTracks(const Project& p, int frames, float* out, MixState& ms, s
         float pl = cosf(ang) * (float)M_SQRT2, pr = sinf(ang) * (float)M_SQRT2;
         const float* tb = ms.dry[ti];
         float* dst = destOf(t.output);
-        float tpk = 0.f;
+        float tpk = 0.f, lvl = 0.f;
         const float w0 = ms.smoothWidth[t.id], w1 = t.width; ms.smoothWidth[t.id] = w1;   // stereo width: mid / side, the side gain moves smoothly
         for (int i = 0; i < frames; i++) {
             float g = g0 + (g1 - g0) * ((float)i / (float)frames);
             float xl = tb[i * 2], xr = tb[i * 2 + 1];
+            lvl = std::max(lvl, std::max(fabsf(xl), fabsf(xr)));
             if (w0 != 1.f || w1 != 1.f) { const float w = w0 + (w1 - w0) * ((float)i / (float)frames); const float m = 0.5f * (xl + xr), s = 0.5f * (xl - xr) * w; xl = m + s; xr = m - s; }
             float l = xl * g * pl, r = xr * g * pr;
             dst[i * 2] += l; dst[i * 2 + 1] += r;
             tpk = std::max(tpk, std::max(fabsf(l), fabsf(r)));
         }
+        if (t.id >= 0 && t.id < kMaxTracks) trackLevel_[t.id].store(lvl, std::memory_order_relaxed);
         int sk = -1;
         for (const SendState& sd : t.sends) {   // sends: a copy at the send level (pre: before the fader and the pan, but not while the track is muted or not soloed)
             sk++; const int bs = busSlot(p, sd.bus); if (bs < 0 || t.id >= kMaxTracks) continue;
@@ -927,10 +929,21 @@ static float laneValueAt(const AutoLane& l, int64_t pos) {
     return l.values[lo] + (float)((l.values[hi] - l.values[lo]) * t);
 }
 // Appends the automation changes for the block starting at [pos]. [last] holds the last value sent per lane (NaN = send now).
-static void appendAutomation(const std::vector<AutoLane>& lanes, int64_t pos, float* last, ZkParamChange* ch, int& nc) {
+float Engine::peakValue(const AutoLane& l, int64_t pos) const {
+    const int src = l.peakSrc; const float level = (src >= 0 && src < kMaxTracks) ? trackLevel_[src].load(std::memory_order_relaxed) : 0.f;
+    const float target = std::min(1.f, level * l.peakBoost);
+    double dt = (l.envPos >= 0 && pos > l.envPos) ? (double)(pos - l.envPos) / kProjectRate : 0.003; if (dt > 0.5) dt = 0.003;   // seconds since the last evaluation
+    l.envPos = pos;
+    const float ms = target > l.env ? l.peakAtk : l.peakRel;
+    const float a = ms <= 0.5f ? 1.f : 1.f - std::exp(-(float)dt / (ms * 0.001f));
+    l.env += (target - l.env) * a;
+    const float x = l.peakInv ? 1.f - l.env : l.env;
+    return std::clamp(l.peakLo + (l.peakHi - l.peakLo) * x, 0.f, 1.f);
+}
+void Engine::appendAutomation(const std::vector<AutoLane>& lanes, int64_t pos, float* last, ZkParamChange* ch, int& nc) const {
     for (size_t i = 0; i < lanes.size() && i < (size_t)kMaxLanes; i++) {
         if (nc >= ZK_MAX_PARAM_CHANGES) break;
-        const float v = laneValueAt(lanes[i], pos);
+        const float v = lanes[i].peak ? peakValue(lanes[i], pos) : laneValueAt(lanes[i], pos);
         if (std::isnan(last[i]) || std::fabs(v - last[i]) > 0.0005f) { ch[nc++] = ZkParamChange{(uint32_t)lanes[i].param, v}; last[i] = v; }
     }
 }

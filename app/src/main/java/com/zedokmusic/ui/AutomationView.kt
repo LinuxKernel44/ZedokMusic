@@ -2,6 +2,8 @@ package com.zedokmusic.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -31,6 +33,8 @@ fun AutomationView(vm: DawViewModel) {
     val lane = vm.laneSelected?.takeIf { it in t.lanes } ?: t.lanes.firstOrNull()
     var picking by remember { mutableStateOf(false) }
     var pickLfo by remember { mutableStateOf(false) }
+    var pickPeak by remember { mutableStateOf<TrackM?>(null) }   // a source chosen: the next parameter becomes a peak controller
+    var choosingSource by remember { mutableStateOf(false) }
     val short = LocalShort.current
     var sel by remember(lane) { mutableIntStateOf(-1) }  // selected point (its outgoing segment gets the shape buttons)
     Column(Modifier.fillMaxSize().background(Zk.bg)) {
@@ -40,11 +44,12 @@ fun AutomationView(vm: DawViewModel) {
                 Text(lane?.paramName ?: "No automation yet", color = t.color, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!short || vm.recording) Text(if (vm.recording) "Recording: move a knob" else "${t.lanes.size} lane(s) · REC + move a knob to record", color = if (vm.recording) Zk.danger else Zk.dim, fontSize = 11.sp)
             }
-            LabelButton("+ Param", false, w = 78.dp) { pickLfo = false; picking = true }
-            LabelButton("+ LFO", false, w = 64.dp) { pickLfo = true; picking = true }
+            LabelButton("+ Param", false, w = 78.dp) { pickLfo = false; pickPeak = null; picking = true }
+            LabelButton("+ LFO", false, w = 64.dp) { pickLfo = true; pickPeak = null; picking = true }
+            LabelButton("+ Peak", false, w = 70.dp) { choosingSource = true }
             if (lane != null) LabelButton("Delete", false, w = 64.dp) { vm.removeLane(t, lane) }
         }
-        if (lane != null && lane.lfo == null) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (short) 2.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (lane != null && lane.lfo == null && lane.peak == null) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (short) 2.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val cur = lane.points.getOrNull(sel)
             Text(if (cur == null) "Tap a point to choose its curve" else "Curve after the point:", color = Zk.dim, fontSize = 11.sp, modifier = Modifier.weight(1f))
             listOf("Line" to 0, "Step" to 1, "Smooth" to 2).forEach { (label, sh) ->
@@ -56,9 +61,14 @@ fun AutomationView(vm: DawViewModel) {
         }
         if (lane == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Tap \"+ Param\" to automate a parameter.", color = Zk.dim, fontSize = 13.sp) }
         else if (lane.lfo != null) LfoEditor(vm, t, lane)
+        else if (lane.peak != null) PeakEditor(vm, t, lane)
         else LaneEditor(vm, t, lane, sel) { sel = it }
     }
-    if (picking) ParamPicker(vm, t, onPick = { idx -> (if (pickLfo) vm.addLfoLane(t, idx) else vm.addLane(t, idx))?.let { vm.laneSelected = it }; picking = false }, onDismiss = { picking = false })
+    if (choosingSource) AlertDialog(onDismissRequest = { choosingSource = false }, containerColor = Zk.panel, title = { Text("Follow the level of…") }, text = {
+        Column { vm.tracks.filter { it !== t }.forEach { s -> Text(s.name, color = s.color, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().clickable { pickPeak = s; choosingSource = false; pickLfo = false; picking = true }.padding(vertical = 10.dp)) }
+            if (vm.tracks.size < 2) Text("Add another track first: a peak controller follows the level of a different track (for example a kick, to duck a bass).", color = Zk.dim, fontSize = 12.sp) }
+    }, confirmButton = { TextButton({ choosingSource = false }) { Text("Cancel") } })
+    if (picking) ParamPicker(vm, t, onPick = { idx -> (pickPeak?.let { src -> vm.addPeakLane(t, idx, src) } ?: if (pickLfo) vm.addLfoLane(t, idx) else vm.addLane(t, idx))?.let { vm.laneSelected = it }; picking = false; pickPeak = null }, onDismiss = { picking = false })
 }
 
 @Composable
@@ -181,5 +191,30 @@ private fun lfoWaveK(shape: Int, cycles: Double): Float {
         4 -> if (ph < 0.5) 1f else -1f
         5 -> { var h = Math.floor(cycles).toLong() * -7046029254386353131L; h = h xor (h ushr 29); h *= -4658895280553007687L; h = h xor (h ushr 32); ((h and 0xFFFFFF).toDouble() / 8388607.5 - 1.0).toFloat() }
         else -> Math.sin(2 * Math.PI * ph).toFloat()
+    }
+}
+
+/** Editor of a peak controller lane: the track it follows, how fast, how sensitive, and the range it moves the parameter over. */
+@Composable
+private fun PeakEditor(vm: DawViewModel, t: TrackM, lane: AutoLane) {
+    val sp = lane.peak ?: return
+    val src = vm.tracks.firstOrNull { it.id == sp.source }
+    val short = LocalShort.current
+    Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(if (short) 3.dp else 8.dp)) {
+        Text("Follows: ${src?.name ?: "(track removed)"}", color = src?.color ?: Zk.danger, fontSize = 14.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { vm.tracks.filter { it !== t }.take(6).forEach { s -> LabelButton(s.name.take(10), s.id == sp.source, w = 92.dp) { vm.setLanePeak(t, lane, sp.copy(source = s.id)) } } }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            LabelButton("Loud = low", sp.invert, w = 100.dp) { vm.setLanePeak(t, lane, sp.copy(invert = true)) }
+            LabelButton("Loud = high", !sp.invert, w = 104.dp) { vm.setLanePeak(t, lane, sp.copy(invert = false)) }
+        }
+        @Composable fun row(label: String, v: Float, range: ClosedFloatingPointRange<Float>, text: String, set: (Float) -> Unit) {
+            Row(verticalAlignment = Alignment.CenterVertically) { Text(label, color = Zk.dim, fontSize = 11.sp, modifier = Modifier.width(78.dp)); Slider(v, set, Modifier.weight(1f), valueRange = range); Text(text, color = Zk.text, fontSize = 11.sp, modifier = Modifier.width(60.dp)) }
+        }
+        row("Attack", sp.attackMs, 0f..200f, "${sp.attackMs.toInt()} ms") { vm.setLanePeak(t, lane, sp.copy(attackMs = it)) }
+        row("Release", sp.releaseMs, 5f..1500f, "${sp.releaseMs.toInt()} ms") { vm.setLanePeak(t, lane, sp.copy(releaseMs = it)) }
+        row("Sensitivity", sp.boostDb, 0f..30f, "+${sp.boostDb.toInt()} dB") { vm.setLanePeak(t, lane, sp.copy(boostDb = it)) }
+        row("Lowest", sp.lo, 0f..1f, "${(sp.lo * 100).toInt()}%") { vm.setLanePeak(t, lane, sp.copy(lo = it)) }
+        row("Highest", sp.hi, 0f..1f, "${(sp.hi * 100).toInt()}%") { vm.setLanePeak(t, lane, sp.copy(hi = it)) }
+        Text("${lane.paramName} follows the level of ${src?.name ?: "the track"} (before its fader, so a muted track still works): ${if (sp.invert) "the louder it is, the lower the parameter goes, down to ${(sp.lo * 100).toInt()}%" else "the louder it is, the higher the parameter goes, up to ${(sp.hi * 100).toInt()}%"}. Sensitivity makes a quiet track move it all the way; Release is how long it takes to come back. Like a sidechain, using a parameter (a volume or a cutoff). Delete removes it.", color = Zk.dim, fontSize = 10.sp)
     }
 }

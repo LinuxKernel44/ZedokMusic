@@ -67,6 +67,9 @@ struct AutoLane {
     int param = 0; std::vector<int64_t> frames; std::vector<float> values; std::vector<uint8_t> shapes;
     // an LFO lane (instead of points): tempo-synced wave, see native/dsp/lfo.h
     bool lfo = false; uint8_t lfoShape = 0; float lfoCycles = 1.f, lfoDepth = 0.25f, lfoCenter = 0.5f; double lfoPhase = 0.0;
+    // a peak controller lane: follows the level of track [peakSrc] (before its fader) and maps it onto [peakLo, peakHi] (inverted: loud = low), see Engine::peakValue
+    bool peak = false; int peakSrc = 0; float peakAtk = 5.f, peakRel = 150.f, peakLo = 0.f, peakHi = 1.f, peakBoost = 1.f; bool peakInv = true;
+    mutable float env = 0.f; mutable int64_t envPos = -1;   // the follower's state (the audio thread moves it; a lane that is rebuilt starts from the copy)
     double bpm0 = 120.0; std::vector<int64_t> tmFrames; std::vector<double> tmBpm;   // the tempo map the LFO follows (copied by Engine::planLfo whenever the project changes)
 };  // shape of the segment starting at each point: 0 linear, 1 step, 2 smooth
 constexpr int kMaxLanes = 32;
@@ -314,6 +317,9 @@ private:
     static void planLatency(Project& p);
     static void planFades(Project& p);
     void planLfo(Project& p) const;
+    void appendAutomation(const std::vector<AutoLane>& lanes, int64_t pos, float* last, ZkParamChange* ch, int& nc) const;
+    float peakValue(const AutoLane& l, int64_t pos) const;
+    std::atomic<float> trackLevel_[kMaxTracks];                          // audio thread: peak of each track's signal (after its effects, before its fader) in the last block
     // Master gain and meter.
     /** Orders p.busOrder so that every bus comes after the buses routed into it. */
     static void planRouting(Project& p);

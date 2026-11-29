@@ -198,17 +198,19 @@ J(jintArray, guiState, jint track) {  // [state, width, height, x, y]
     int w, h, x, y; int st = eng().guiState(track, &w, &h, &x, &y); jint v[5] = {st, w, h, x, y};
     jintArray a = env->NewIntArray(5); env->SetIntArrayRegion(a, 0, 5, v); return a;
 }
-// meta = [param, pointCount, kind] per lane (kind 1 = LFO lane); frames/values are the concatenated points; lfo = [shape, cyclesPerBeat, depth, centre, phase] per lane (read for LFO lanes only).
-J(void, setAutomation, jint track, jlongArray meta, jlongArray frames, jfloatArray values, jbyteArray shapes, jfloatArray lfo) {
+// meta = [param, pointCount, kind] per lane (kind 1 = LFO lane, 2 = peak controller lane); frames/values are the concatenated points; ctl = 8 floats per lane, read for kinds 1 and 2:
+// LFO [shape, cyclesPerBeat, depth, centre, phase], peak controller [source track id, attack ms, release ms, lo, hi, invert, boost (linear)].
+J(void, setAutomation, jint track, jlongArray meta, jlongArray frames, jfloatArray values, jbyteArray shapes, jfloatArray ctl) {
     const int nm = env->GetArrayLength(meta) / 3;
-    std::vector<jlong> m(nm * 3), f(env->GetArrayLength(frames)); std::vector<jfloat> v(env->GetArrayLength(values)), lf(env->GetArrayLength(lfo)); std::vector<jbyte> sh(env->GetArrayLength(shapes));
-    env->GetLongArrayRegion(meta, 0, nm * 3, m.data()); env->GetLongArrayRegion(frames, 0, (jsize)f.size(), f.data()); env->GetFloatArrayRegion(values, 0, (jsize)v.size(), v.data()); env->GetByteArrayRegion(shapes, 0, (jsize)sh.size(), sh.data()); env->GetFloatArrayRegion(lfo, 0, (jsize)lf.size(), lf.data());
+    std::vector<jlong> m(nm * 3), f(env->GetArrayLength(frames)); std::vector<jfloat> v(env->GetArrayLength(values)), lf(env->GetArrayLength(ctl)); std::vector<jbyte> sh(env->GetArrayLength(shapes));
+    env->GetLongArrayRegion(meta, 0, nm * 3, m.data()); env->GetLongArrayRegion(frames, 0, (jsize)f.size(), f.data()); env->GetFloatArrayRegion(values, 0, (jsize)v.size(), v.data()); env->GetByteArrayRegion(shapes, 0, (jsize)sh.size(), sh.data()); env->GetFloatArrayRegion(ctl, 0, (jsize)lf.size(), lf.data());
     std::vector<AutoLane> lanes; size_t o = 0;
     for (int i = 0; i < nm && i < kMaxLanes; i++) {
-        AutoLane l; l.param = (int)m[i * 3]; const size_t c = (size_t)m[i * 3 + 1];
+        AutoLane l; l.param = (int)m[i * 3]; const size_t c = (size_t)m[i * 3 + 1]; const float* q = (size_t)(i * 8 + 7) < lf.size() ? &lf[i * 8] : nullptr;
         for (size_t k = 0; k < c && o + k < f.size(); k++) { l.frames.push_back(f[o + k]); l.values.push_back(v[o + k]); l.shapes.push_back(o + k < sh.size() ? (uint8_t)sh[o + k] : 0); }
         o += c;
-        if (m[i * 3 + 2] == 1 && (size_t)(i * 5 + 4) < lf.size()) { l.lfo = true; l.lfoShape = (uint8_t)std::clamp((int)lf[i * 5], 0, 5); l.lfoCycles = std::clamp(lf[i * 5 + 1], 0.01f, 64.f); l.lfoDepth = std::clamp(lf[i * 5 + 2], 0.f, 1.f); l.lfoCenter = std::clamp(lf[i * 5 + 3], 0.f, 1.f); l.lfoPhase = lf[i * 5 + 4]; lanes.push_back(std::move(l)); }
+        if (m[i * 3 + 2] == 1 && q) { l.lfo = true; l.lfoShape = (uint8_t)std::clamp((int)q[0], 0, 5); l.lfoCycles = std::clamp(q[1], 0.01f, 64.f); l.lfoDepth = std::clamp(q[2], 0.f, 1.f); l.lfoCenter = std::clamp(q[3], 0.f, 1.f); l.lfoPhase = q[4]; lanes.push_back(std::move(l)); }
+        else if (m[i * 3 + 2] == 2 && q) { l.peak = true; l.peakSrc = (int)q[0]; l.peakAtk = std::clamp(q[1], 0.f, 2000.f); l.peakRel = std::clamp(q[2], 0.f, 5000.f); l.peakLo = std::clamp(q[3], 0.f, 1.f); l.peakHi = std::clamp(q[4], 0.f, 1.f); l.peakInv = q[5] > 0.5f; l.peakBoost = std::clamp(q[6], 0.f, 64.f); lanes.push_back(std::move(l)); }
         else if (!l.frames.empty()) lanes.push_back(std::move(l));
     }
     eng().setAutomation(track, std::move(lanes));

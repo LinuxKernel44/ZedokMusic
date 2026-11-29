@@ -272,7 +272,8 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     private var dirty = false
 
     // Declared before init: load() runs from init and fills them.
-    private val pendingLanes = HashMap<Int, List<Triple<String, List<AutoPoint>, LfoSpec?>>>()
+    private class Lane3(val name: String, val points: List<AutoPoint>, val lfo: LfoSpec?, val peak: FloatArray?)
+    private val pendingLanes = HashMap<Int, List<Lane3>>()
     private val pendingParams = HashMap<Int, List<Pair<String, Float>>>()
     private val pendingStates = HashMap<Int, Pair<String, Map<String, String>>>()   // preset name + extra state (sample path...) of built-in plugins
     // ---- view state, saved with the project: zoom (pixels per beat) and where each timeline is scrolled to ----
@@ -1095,6 +1096,16 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         l.lfo = spec; syncLanes(t); dirty = true
         record("LFO", "lfo${System.identityHashCode(l)}", undo = { l.lfo = old; syncLanes(t); dirty = true }, redo = { l.lfo = spec; syncLanes(t); dirty = true })
     }
+    /** A peak controller lane on parameter [index] following [source] (ducking by default); one undo step. */
+    fun addPeakLane(t: TrackM, index: Int, source: TrackM): AutoLane? {
+        val l = addLane(t, index) ?: return null
+        setLanePeak(t, l, PeakSpec(source.id, 5f, 150f, 0f, e.paramValue(t.id, index).coerceIn(0.3f, 1f), true, 12f)); return l
+    }
+    fun setLanePeak(t: TrackM, l: AutoLane, spec: PeakSpec?) {
+        val old = l.peak; if (old == spec) return
+        l.peak = spec; syncLanes(t); dirty = true
+        record("Peak controller", "peak${System.identityHashCode(l)}", undo = { l.peak = old; syncLanes(t); dirty = true }, redo = { l.peak = spec; syncLanes(t); dirty = true })
+    }
     private fun putLanePoints(t: TrackM, l: AutoLane, pts: List<AutoPoint>) { l.points.clear(); l.points.addAll(pts); syncLanes(t); dirty = true }
     fun setLanePoints(t: TrackM, l: AutoLane, pts: List<AutoPoint>) {
         val before = l.points.toList(); val after = pts.sortedBy { it.beat }
@@ -1102,10 +1113,11 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         if (before != after) record("Edit automation", "lane${System.identityHashCode(l)}", undo = { putLanePoints(t, l, before) }, redo = { putLanePoints(t, l, after) })
     }
     private fun syncLanes(t: TrackM) {
-        val lanes = t.lanes.filter { it.points.isNotEmpty() || it.lfo != null }
-        val meta = LongArray(lanes.size * 3); val frames = ArrayList<Long>(); val values = ArrayList<Float>(); val shapes = ArrayList<Byte>(); val lfo = FloatArray(lanes.size * 5)
-        lanes.forEachIndexed { i, l -> val sp = l.lfo; meta[i * 3] = l.paramIndex.toLong(); meta[i * 3 + 1] = if (sp != null) 0L else l.points.size.toLong(); meta[i * 3 + 2] = if (sp != null) 1L else 0L
-            if (sp != null) { lfo[i * 5] = sp.shape.toFloat(); lfo[i * 5 + 1] = sp.cycles; lfo[i * 5 + 2] = sp.depth; lfo[i * 5 + 3] = sp.center; lfo[i * 5 + 4] = sp.phase }
+        val lanes = t.lanes.filter { it.points.isNotEmpty() || it.lfo != null || it.peak != null }
+        val meta = LongArray(lanes.size * 3); val frames = ArrayList<Long>(); val values = ArrayList<Float>(); val shapes = ArrayList<Byte>(); val lfo = FloatArray(lanes.size * 8)
+        lanes.forEachIndexed { i, l -> val sp = l.lfo; val pk = l.peak; meta[i * 3] = l.paramIndex.toLong(); meta[i * 3 + 1] = if (sp != null || pk != null) 0L else l.points.size.toLong(); meta[i * 3 + 2] = if (sp != null) 1L else if (pk != null) 2L else 0L
+            if (sp != null) { lfo[i * 8] = sp.shape.toFloat(); lfo[i * 8 + 1] = sp.cycles; lfo[i * 8 + 2] = sp.depth; lfo[i * 8 + 3] = sp.center; lfo[i * 8 + 4] = sp.phase }
+            else if (pk != null) { lfo[i * 8] = pk.source.toFloat(); lfo[i * 8 + 1] = pk.attackMs; lfo[i * 8 + 2] = pk.releaseMs; lfo[i * 8 + 3] = pk.lo; lfo[i * 8 + 4] = pk.hi; lfo[i * 8 + 5] = if (pk.invert) 1f else 0f; lfo[i * 8 + 6] = Math.pow(10.0, pk.boostDb / 20.0).toFloat() }
             else l.points.forEach { frames.add(fr(it.beat)); values.add(it.value); shapes.add(it.shape.toByte()) } }
         e.setAutomation(t.id, meta, frames.toLongArray(), values.toFloatArray(), shapes.toByteArray(), lfo)
     }
@@ -1138,7 +1150,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         val pending = pendingParams.remove(t.id)
         if (lanes == null && pending == null) return
         val byName = loadParams(t).associateBy { it.name }
-        lanes?.forEach { (name, pts, lfo) -> byName[name]?.let { p -> val l = AutoLane(name, p.index); l.points.addAll(pts); l.lfo = lfo; t.lanes.add(l) } }
+        lanes?.forEach { ln -> byName[ln.name]?.let { p -> val l = AutoLane(ln.name, p.index); l.points.addAll(ln.points); l.lfo = ln.lfo; ln.peak?.let { q -> tracks.getOrNull(q[0].toInt())?.let { src -> l.peak = PeakSpec(src.id, q[1], q[2], q[3], q[4], q[5] > 0.5f, q[6]) } }; t.lanes.add(l) } }
         if (lanes != null) syncLanes(t)
         if (pending == null) return
         for ((name, v) in pending) byName[name]?.let { e.setParam(t.id, it.index, v); t.paramOverrides[it.index] = v }
@@ -1486,15 +1498,16 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     private fun noteJson(n: NoteM) = JSONArray().put(n.pitch).put(n.start.toDouble()).put(n.length.toDouble()).put(n.velocity).also { r -> if (n.hasProps) r.put(n.pan).put(n.cutoff).put(n.res).put(n.fine).put(n.release).put(if (n.slide) 1 else 0) }
     private fun noteFrom(n: JSONArray) = NoteM(n.getInt(0), n.getDouble(1).toFloat(), n.getDouble(2).toFloat(), n.getInt(3), n.optInt(4, 0), n.optInt(5, 0), n.optInt(6, 0), n.optInt(7, 0), n.optInt(8, 0), n.optInt(9, 0) != 0)
     private fun paramsJson(t: TrackM) = JSONArray().also { a -> t.paramOverrides.forEach { (i, v) -> t.paramNames[i]?.let { nm -> a.put(JSONArray().put(nm).put(v.toDouble())) } } }
-    private fun lanesJson(t: TrackM) = JSONArray().also { a -> t.lanes.forEach { l -> a.put(JSONObject().put("param", l.paramName).also { o -> l.lfo?.let { s -> o.put("lfo", JSONArray().put(s.shape).put(s.cycles.toDouble()).put(s.depth.toDouble()).put(s.center.toDouble()).put(s.phase.toDouble())) } }.put("points", JSONArray().also { pa -> l.points.forEach { p -> pa.put(JSONArray().put(p.beat.toDouble()).put(p.value.toDouble()).put(p.shape)) } })) } }
+    private fun lanesJson(t: TrackM) = JSONArray().also { a -> t.lanes.forEach { l -> a.put(JSONObject().put("param", l.paramName).also { o -> l.peak?.let { s -> o.put("peak", JSONArray().put(tracks.indexOfFirst { x -> x.id == s.source }).put(s.attackMs.toDouble()).put(s.releaseMs.toDouble()).put(s.lo.toDouble()).put(s.hi.toDouble()).put(s.invert).put(s.boostDb.toDouble())) } }.also { o -> l.lfo?.let { s -> o.put("lfo", JSONArray().put(s.shape).put(s.cycles.toDouble()).put(s.depth.toDouble()).put(s.center.toDouble()).put(s.phase.toDouble())) } }.put("points", JSONArray().also { pa -> l.points.forEach { p -> pa.put(JSONArray().put(p.beat.toDouble()).put(p.value.toDouble()).put(p.shape)) } })) } }
     private fun fxJson(list: List<TrackM>) = JSONArray().also { a -> list.forEach { f -> a.put(JSONObject().put("plugin", f.pluginPath).put("name", f.name).put("bypass", f.bypass).put("params", paramsJson(f)).put("lanes", lanesJson(f)).put("preset", f.presetName).put("nstate", JSONObject(f.states.toMap()))) } }
     /** Saved parameter values and automation, applied once the plugin is up (see applyPending). */
     private fun readPluginState(t: TrackM, o: JSONObject) {
         val st = HashMap<String, String>(); o.optJSONObject("nstate")?.let { s -> s.keys().forEach { k -> st[k] = s.getString(k) } }
         if (st.isNotEmpty() || o.optString("preset").isNotEmpty()) pendingStates[t.id] = o.optString("preset") to st
         o.optJSONArray("lanes")?.let { la -> pendingLanes[t.id] = (0 until la.length()).map { k -> val lo = la.getJSONObject(k); val pa = lo.getJSONArray("points")
-            Triple(lo.getString("param"), (0 until pa.length()).map { q -> pa.getJSONArray(q).let { x -> AutoPoint(x.getDouble(0).toFloat(), x.getDouble(1).toFloat(), x.optInt(2, 0)) } },
-                lo.optJSONArray("lfo")?.let { x -> LfoSpec(x.getInt(0).coerceIn(0, 5), x.getDouble(1).toFloat(), x.getDouble(2).toFloat(), x.getDouble(3).toFloat(), x.getDouble(4).toFloat()) }) } }
+            Lane3(lo.getString("param"), (0 until pa.length()).map { q -> pa.getJSONArray(q).let { x -> AutoPoint(x.getDouble(0).toFloat(), x.getDouble(1).toFloat(), x.optInt(2, 0)) } },
+                lo.optJSONArray("lfo")?.let { x -> LfoSpec(x.getInt(0).coerceIn(0, 5), x.getDouble(1).toFloat(), x.getDouble(2).toFloat(), x.getDouble(3).toFloat(), x.getDouble(4).toFloat()) },
+                lo.optJSONArray("peak")?.let { x -> floatArrayOf(x.getInt(0).toFloat(), x.getDouble(1).toFloat(), x.getDouble(2).toFloat(), x.getDouble(3).toFloat(), x.getDouble(4).toFloat(), if (x.optBoolean(5, true)) 1f else 0f, x.getDouble(6).toFloat()) }) } }
         o.optJSONArray("params")?.let { pa -> pendingParams[t.id] = (0 until pa.length()).map { k -> pa.getJSONArray(k).let { x -> x.getString(0) to x.getDouble(1).toFloat() } } }
     }
     private fun loadFx(owner: TrackM?, arr: JSONArray?, bus: BusM? = null) {
