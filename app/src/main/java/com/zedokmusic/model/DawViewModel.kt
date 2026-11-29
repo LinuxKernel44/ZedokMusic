@@ -611,6 +611,53 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+    // ---------- destructive audio edits (the audio editor) ----------
+    /** Everything that makes a clip what it is: restoring it puts the clip back exactly (the file it plays, its settings and the part of the file that plays). */
+    class ClipSnap(val path: String, val src: String, val semis: Float, val speed: Float, val mode: Int, val srcBpm: Float, val offset: Long, val length: Long, val env: List<EnvPt>,
+                   val gainDb: Float, val fadeInMs: Float, val fadeOutMs: Float, val fadeInShape: Int, val fadeOutShape: Int)
+    private fun snapOf(c: ClipM) = ClipSnap(c.path, c.src, c.semis, c.speed, c.mode, c.srcBpm, c.offsetFrames, c.lengthFrames, c.envelope, c.gainDb, c.fadeInMs, c.fadeOutMs, c.fadeInShape, c.fadeOutShape)
+    /** Swaps [c] for a clip playing what [s] says, at the same position. Returns it, or null when the file cannot be loaded. */
+    private fun applySnap(t: TrackM, c: ClipM, s: ClipSnap): ClipM? {
+        val i = t.clips.indexOf(c); if (i < 0) return null
+        val r = e.loadClip(t.id, s.path, fr(c.start)) ?: run { message = "Could not load ${File(s.path).name}."; return null }
+        e.removeClip(c.engineId)
+        val n = ClipM(r[0].toInt(), s.path, c.name, c.start, r[1]); n.src = s.src; n.semis = s.semis; n.speed = s.speed; n.mode = s.mode; n.srcBpm = s.srcBpm
+        n.offsetFrames = s.offset; n.lengthFrames = minOf(s.length, n.fileFrames - s.offset).coerceAtLeast(1L); if (n.trimmed) pushRange(n)
+        n.envelope = s.env; if (s.env.isNotEmpty()) pushEnvelope(n)
+        n.gainDb = s.gainDb; n.fadeInMs = s.fadeInMs; n.fadeOutMs = s.fadeOutMs; n.fadeInShape = s.fadeInShape; n.fadeOutShape = s.fadeOutShape
+        e.setClipGain(n.engineId, Math.pow(10.0, n.gainDb / 20.0).toFloat()); pushFade(n)
+        t.clips[i] = n; c.replacedBy = n; dirty = true
+        val si = clipSelection.indexOf(c); if (si >= 0) clipSelection[si] = n
+        if (clipClip.any { it.src === c }) clipClip = clipClip.map { if (it.src === c) ClipCopy(it.track, n, it.rel) else it }
+        return n
+    }
+    /** The audio a clip plays, as the audio editor shows it: the played part of its file. Null when the file cannot be read. */
+    fun clipAudio(c: ClipM): Pcm? {
+        val p = AudioFx.readWav(File(c.path)) ?: return null
+        if (!c.trimmed) return p
+        val a = (c.offsetFrames * p.rate / 48000L).toInt(); val b = ((c.offsetFrames + c.lengthFrames) * p.rate / 48000L).toInt()
+        return AudioEdit.slice(p, a, b)
+    }
+    /** Replaces what clip [c] plays by [pcm] (written to a new file next to the project's samples; the old file stays), as one undo step. The clip's pitch / speed settings are folded in, its envelope is cleared. */
+    fun replaceClipAudio(t: TrackM, c: ClipM, pcm: Pcm) {
+        if (c.busy) return
+        val dir = projectSamplesDir(); if (dir == null) { message = "There is no project folder."; return }
+        c.busy = true
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val base = File(c.src).nameWithoutExtension.replace(Regex(" edited( \\(\\d+\\))?$"), "")
+            var out = File(dir, "$base edited.wav"); var k = 2
+            while (out.exists()) out = File(dir, "$base edited ($k).wav").also { k++ }
+            val err = runCatching { AudioFx.writeWav(out, pcm) }.exceptionOrNull()?.message
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                c.busy = false
+                if (err != null) { message = "Could not save the edited audio: $err"; return@withContext }
+                val before = snapOf(c)
+                val after = ClipSnap(out.absolutePath, out.absolutePath, 0f, 1f, c.mode, c.srcBpm, 0L, Long.MAX_VALUE, emptyList(), c.gainDb, c.fadeInMs, c.fadeOutMs, c.fadeInShape, c.fadeOutShape)
+                val n = applySnap(t, c, after) ?: return@withContext
+                record("Edit audio", undo = { trackOf(live(n))?.let { applySnap(it, live(n), before) } }, redo = { trackOf(live(n))?.let { applySnap(it, live(n), after) } })
+            }
+        }
+    }
     fun moveClip(c: ClipM, startBeat: Float) {
         c.start = startBeat.coerceAtLeast(0f); e.moveClip(c.engineId, fr(c.start)); dirty = true
     }
