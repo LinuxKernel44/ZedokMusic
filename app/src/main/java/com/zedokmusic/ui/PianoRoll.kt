@@ -40,7 +40,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 private const val TOP = 96
-private const val BOTTOM = 36
+private const val BOTTOM = 12   // C0: the lowest row (MIDI 12; the keyboard names pitch / 12 - 1), so C0 and C1 are fully there
 private val RowPx = 18.dp
 private val KeysW = 54.dp
 /** The snap step of the piano roll: fixed, or (Auto) the finest step the current zoom can show. Reads the zoom each time, so finer steps appear when zooming in and notes already placed on a finer step keep their exact position. */
