@@ -34,6 +34,13 @@ J(jboolean, removeClip, jint id) { return eng().removeClip(id); }
 J(jboolean, moveClip, jint id, jlong start) { return eng().moveClip(id, start); }
 J(jboolean, setClipFade, jint id, jlong fi, jlong fo, jint si, jint so) { return eng().setClipFade(id, fi, fo, si, so); }
 J(void, setAutoCrossfade, jboolean on) { eng().setAutoCrossfade(on); }
+J(jint, cloneClip, jint id, jlong start, jlong offset, jlong length) { return eng().cloneClip(id, start, offset, length); }
+J(jboolean, setClipRange, jint id, jlong offset, jlong length) { return eng().setClipRange(id, offset, length); }
+J(jboolean, setClipEnvelope, jint id, jlongArray frames, jfloatArray gains) {
+    const jsize n = frames ? env->GetArrayLength(frames) : 0; std::vector<int64_t> f(n); std::vector<float> g(n);
+    if (n) { env->GetLongArrayRegion(frames, 0, n, reinterpret_cast<jlong*>(f.data())); env->GetFloatArrayRegion(gains, 0, n, g.data()); }
+    return eng().setClipEnvelope(id, f, g);
+}
 J(jboolean, setClipFrozen, jint id, jboolean f) { return eng().setClipFrozen(id, f); }
 J(void, setTrackFrozen, jint id, jboolean f) { eng().setTrackFrozen(id, f); }
 J(jboolean, setClipGain, jint id, jfloat g) { return eng().setClipGain(id, g); }

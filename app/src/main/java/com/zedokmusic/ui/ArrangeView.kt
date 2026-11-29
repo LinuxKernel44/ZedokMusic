@@ -360,6 +360,7 @@ private fun ClipBlock(vm: DawViewModel, t: TrackM, c: ClipM, ppb: Float) {
     var drag by remember(c) { mutableFloatStateOf(0f) }
     var menu by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf(false) }
+    var envelope by remember { mutableStateOf(false) }
     var selfDrag by remember(c) { mutableStateOf(false) }
     val selected = c in vm.clipSelection
     val lenBeats = vm.clipBeats(c)
@@ -391,12 +392,20 @@ private fun ClipBlock(vm: DawViewModel, t: TrackM, c: ClipM, ppb: Float) {
             }
             ramp(c.fadeInMs / 1000f / secs, c.fadeInShape, true); ramp(c.fadeOutMs / 1000f / secs, c.fadeOutShape, false)
         }
+        if (c.envelope.isNotEmpty() && c.lengthFrames > 0) Canvas(Modifier.matchParentSize()) {   // the volume envelope over the waveform
+            val len = c.lengthFrames.toFloat(); val pts = c.envelope.map { Offset(it.frame / len * size.width, size.height * (1f - (it.gain / 2f).coerceIn(0f, 1f))) }
+            val path = androidx.compose.ui.graphics.Path(); path.moveTo(0f, pts.first().y); pts.forEach { path.lineTo(it.x, it.y) }; path.lineTo(size.width, pts.last().y)
+            drawPath(path, Color.White.copy(alpha = .85f), style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
+            pts.forEach { drawCircle(Color.White, 3.dp.toPx(), it) }
+        }
         peaks?.let { pk ->
             Canvas(Modifier.matchParentSize().padding(vertical = 2.dp)) {
-                val nb = pk.size / 2; if (nb == 0) return@Canvas
+                val nbAll = pk.size / 2; if (nbAll == 0) return@Canvas
+                val ff = c.fileFrames.coerceAtLeast(1L); val first = (nbAll.toLong() * c.offsetFrames / ff).toInt().coerceIn(0, nbAll - 1)   // a split clip draws its part of the file
+                val nb = (nbAll.toLong() * (c.offsetFrames + c.lengthFrames) / ff).toInt().coerceIn(first + 1, nbAll) - first
                 val w = size.width.toInt().coerceAtLeast(1); val mid = size.height / 2; val amp = size.height / 2 * 0.92f
                 for (px in 0 until w) {
-                    val b0 = (px.toLong() * nb / w).toInt(); val b1 = maxOf(b0 + 1, ((px + 1).toLong() * nb / w).toInt()).coerceAtMost(nb)
+                    val b0 = first + (px.toLong() * nb / w).toInt(); val b1 = maxOf(b0 + 1, first + ((px + 1).toLong() * nb / w).toInt()).coerceAtMost(first + nb)
                     var lo = 0; var hi = 0
                     for (b in b0 until b1) { val l = pk[b * 2].toInt(); val h = pk[b * 2 + 1].toInt(); if (l < lo) lo = l; if (h > hi) hi = h }
                     val y0 = mid - hi / 127f * amp; val y1 = mid - lo / 127f * amp
@@ -404,20 +413,28 @@ private fun ClipBlock(vm: DawViewModel, t: TrackM, c: ClipM, ppb: Float) {
                 }
             }
         }
-        Text(c.name + (if (c.busy) "  · processing…" else if (c.edited || c.hasFades) "  · " + clipSummary(c) else ""), color = Zk.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(6.dp))
+        Text(c.name + (if (c.busy) "  · processing…" else if (c.edited || c.hasFades || c.envelope.isNotEmpty()) "  · " + clipSummary(c) else ""), color = Zk.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(6.dp))
         DropdownMenu(menu, { menu = false }) {
             // the full name, even when the clip is too short to show it
             Text(java.io.File(c.src).name + if (c.edited) "\n" + clipSummary(c) else "", color = Zk.dim, fontSize = 12.sp, modifier = Modifier.widthIn(max = 260.dp).padding(horizontal = 16.dp, vertical = 8.dp))
             DropdownMenuItem(text = { Text("Edit clip…") }, onClick = { menu = false; edit = true })
+            DropdownMenuItem(text = { Text("Volume envelope…") }, onClick = { menu = false; envelope = true })
+            val grp = { vm.liveSelection().let { if (c in it) it else listOf(c) } }
+            DropdownMenuItem(text = { Text("Split at playhead") }, onClick = { menu = false; vm.splitClips(grp(), listOf(vm.playhead), "Split at playhead") })
+            DropdownMenuItem(text = { Text("Split every bar") }, onClick = { menu = false; vm.splitOnGrid(grp(), 4f) })
+            DropdownMenuItem(text = { Text("Split every beat") }, onClick = { menu = false; vm.splitOnGrid(grp(), 1f) })
+            DropdownMenuItem(text = { Text("Split at markers") }, onClick = { menu = false; vm.splitAtMarkers(grp()) })
             DropdownMenuItem(text = { Text("Remove clip") }, onClick = { menu = false; vm.removeClip(t, c) })
         }
     }
     if (edit) ClipEditDialog(vm, t, c) { edit = false }
+    if (envelope) EnvelopeDialog(vm, t, c) { envelope = false }
 }
 
 private fun clipSummary(c: ClipM): String = buildList {
     if (c.gainDb != 0f) add("%+.1f dB".format(c.gainDb))
     if (c.hasFades) add("fades")
+    if (c.envelope.isNotEmpty()) add("envelope")
     if (c.semis != 0f) add("%+.1f st".format(c.semis))
     if (c.speed != 1f) add("×%.2f".format(c.speed))
 }.joinToString(" · ")

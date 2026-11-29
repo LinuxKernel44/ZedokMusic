@@ -23,7 +23,16 @@ class NoteM(val pitch: Int, val start: Float, val length: Float, val velocity: I
     val hasProps get() = pan != 0 || cutoff != 0 || res != 0 || fine != 0 || release != 0 || slide
 }
 
-class ClipM(val engineId: Int, path: String, val name: String, start: Float, val lengthFrames: Long) {
+/** One point of a clip's volume envelope: [frame] from the start of the played part, linear [gain] (1 = unchanged). */
+data class EnvPt(val frame: Long, val gain: Float)
+
+class ClipM(val engineId: Int, path: String, val name: String, start: Float, val fileFrames: Long) {
+    /** Frames of the file that play: a clip cut by Split plays a part of its file, starting at [offsetFrames]. */
+    var offsetFrames by androidx.compose.runtime.mutableLongStateOf(0L)
+    var lengthFrames by androidx.compose.runtime.mutableLongStateOf(fileFrames)
+    val trimmed get() = offsetFrames != 0L || lengthFrames != fileFrames
+    /** Volume envelope, ascending by frame; empty = none. */
+    var envelope by androidx.compose.runtime.mutableStateOf<List<EnvPt>>(emptyList())
     var start by mutableFloatStateOf(start)  // beats
     /** The WAV file; changes when the project is renamed, saved as another project or its samples are collected. */
     var path by androidx.compose.runtime.mutableStateOf(path)

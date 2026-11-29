@@ -408,8 +408,76 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     private fun addClipLike(t: TrackM, c: ClipM, start: Float): ClipM? {
         val n = importClip(t, File(c.path), start.coerceAtLeast(0f)) ?: return null
         n.src = c.src; n.semis = c.semis; n.speed = c.speed; n.mode = c.mode; n.srcBpm = c.srcBpm
-        setClipGainDb(n, c.gainDb); n.fadeInMs = c.fadeInMs; n.fadeOutMs = c.fadeOutMs; n.fadeInShape = c.fadeInShape; n.fadeOutShape = c.fadeOutShape; pushFade(n); return n
+        setClipGainDb(n, c.gainDb); n.fadeInMs = c.fadeInMs; n.fadeOutMs = c.fadeOutMs; n.fadeInShape = c.fadeInShape; n.fadeOutShape = c.fadeOutShape; pushFade(n)
+        n.offsetFrames = c.offsetFrames; n.lengthFrames = minOf(c.lengthFrames, n.fileFrames - c.offsetFrames).coerceAtLeast(1L); if (n.trimmed) pushRange(n)
+        n.envelope = c.envelope; if (c.envelope.isNotEmpty()) pushEnvelope(n)
+        return n
     }
+    private fun pushRange(c: ClipM) { e.setClipRange(c.engineId, c.offsetFrames, c.lengthFrames); dirty = true }
+    private fun pushEnvelope(c: ClipM) { e.setClipEnvelope(c.engineId, LongArray(c.envelope.size) { c.envelope[it].frame }, FloatArray(c.envelope.size) { c.envelope[it].gain }); dirty = true }
+    /** Replaces the volume envelope of [c] (a drag of a point is one undo step). */
+    fun setClipEnvelope(c: ClipM, points: List<EnvPt>) {
+        val old = c.envelope; val nw = points.sortedBy { it.frame }.map { EnvPt(it.frame.coerceIn(0L, c.lengthFrames), it.gain.coerceIn(0f, 4f)) }
+        if (old == nw) return
+        c.envelope = nw; pushEnvelope(c)
+        record("Clip envelope", "cenv" + c.engineId, undo = { live(c).let { l -> l.envelope = old; pushEnvelope(l) } }, redo = { live(c).let { l -> l.envelope = nw; pushEnvelope(l) } })
+    }
+
+    // ---------- split ----------
+    private class SplitOp(val left: ClipM, val oldLen: Long, val oldFadeOutMs: Float, val oldFadeOutShape: Int, val oldEnv: List<EnvPt>, var right: ClipM, val beat: Float)
+    /** Cuts [c] at [beat]: [c] keeps the first part, a new clip (returned) the rest. Null when the beat is not inside the clip. */
+    private fun splitOne(t: TrackM, c: ClipM, beat: Float): SplitOp? {
+        val s0 = fr(c.start); val cut = fr(beat) - s0
+        if (cut < 64 || cut > c.lengthFrames - 64) return null
+        val id = e.cloneClip(c.engineId, s0 + cut, c.offsetFrames + cut, c.lengthFrames - cut); if (id == 0) return null
+        val r = ClipM(id, c.path, c.name, beat, c.fileFrames); r.src = c.src; r.gainDb = c.gainDb; r.semis = c.semis; r.speed = c.speed; r.mode = c.mode; r.srcBpm = c.srcBpm
+        r.offsetFrames = c.offsetFrames + cut; r.lengthFrames = c.lengthFrames - cut
+        r.fadeOutMs = c.fadeOutMs; r.fadeOutShape = c.fadeOutShape; r.fadeInMs = 0f; r.fadeInShape = c.fadeInShape
+        val env = c.envelope
+        r.envelope = env.map { EnvPt(it.frame - cut, it.gain) }.filter { it.frame >= 0 }.let { rest ->   // keep the level the envelope has at the cut, as the first point of the right part
+            if (env.isEmpty()) rest else listOf(EnvPt(0L, envAt(env, cut))) + rest.filter { it.frame > 0 } }
+        val op = SplitOp(c, c.lengthFrames, c.fadeOutMs, c.fadeOutShape, env, r, beat)
+        c.lengthFrames = cut; c.fadeOutMs = 0f
+        c.envelope = env.filter { it.frame < cut }.let { head -> if (env.isEmpty()) head else head + EnvPt(cut, envAt(env, cut)) }
+        pushRange(c); pushFade(c); pushEnvelope(c); pushEnvelope(r); pushFade(r)
+        e.setClipGain(r.engineId, Math.pow(10.0, r.gainDb / 20.0).toFloat()); t.clips.add(r); dirty = true
+        return op
+    }
+    private fun envAt(env: List<EnvPt>, f: Long): Float {
+        if (f <= env.first().frame) return env.first().gain
+        for (i in 1 until env.size) if (f <= env[i].frame) { val a = env[i - 1]; val b = env[i]; return a.gain + (b.gain - a.gain) * ((f - a.frame).toFloat() / (b.frame - a.frame).coerceAtLeast(1L)) }
+        return env.last().gain
+    }
+    /** Cuts every clip of [list] at each of [beats] that falls inside it (one undo step). Returns all the pieces. */
+    fun splitClips(list: List<ClipM>, beats: List<Float>, name: String = "Split clips"): List<ClipM> {
+        val ops = ArrayList<SplitOp>(); val pieces = ArrayList<ClipM>()
+        for (c0 in list) {
+            val t = trackOf(c0) ?: continue
+            var cur = c0; pieces.add(cur)
+            for (b in beats.sorted()) { if (b <= cur.start || b >= cur.start + clipBeats(cur)) continue
+                val op = splitOne(t, cur, b) ?: continue; ops.add(op); cur = op.right; pieces.add(cur) }
+        }
+        if (ops.isEmpty()) { message = "Nothing to split here."; return emptyList() }
+        clipSelection.clear(); clipSelection.addAll(pieces)
+        record(name, undo = {
+            for (op in ops.reversed()) { drop(live(op.right)); val l = live(op.left); l.lengthFrames = op.oldLen; l.fadeOutMs = op.oldFadeOutMs; l.fadeOutShape = op.oldFadeOutShape; l.envelope = op.oldEnv; pushRange(l); pushFade(l); pushEnvelope(l) }
+        }, redo = {
+            for (op in ops) { val l = live(op.left); val t = trackOf(l) ?: continue; val again = splitOne(t, l, op.beat) ?: continue; op.right.replacedBy = again.right; op.right = again.right }
+        })
+        return pieces
+    }
+    /** Cuts at the playhead the selected clips, or the ones under it when nothing is selected. */
+    fun splitAtPlayhead(): List<ClipM> {
+        val sel = liveSelection().ifEmpty { tracks.flatMap { it.clips }.filter { playhead > it.start && playhead < it.start + clipBeats(it) } }
+        return splitClips(sel, listOf(playhead), "Split at playhead")
+    }
+    /** Cuts [list] every [step] beats counted from the start of each clip's first bar boundary (multiples of [step]). */
+    fun splitOnGrid(list: List<ClipM>, step: Float): List<ClipM> {
+        if (step <= 0f) return emptyList()
+        val beats = ArrayList<Float>(); for (c in list) { var b = (Math.floor((c.start / step).toDouble()).toFloat() + 1f) * step; val end = c.start + clipBeats(c); while (b < end && beats.size < 2000) { beats.add(b); b += step } }
+        return splitClips(list, beats.distinct(), "Split on grid")
+    }
+    fun splitAtMarkers(list: List<ClipM>): List<ClipM> = splitClips(list, markers.map { it.beat }, "Split at markers")
     private fun pushFade(c: ClipM) { e.setClipFade(c.engineId, (c.fadeInMs * 48f).toLong(), (c.fadeOutMs * 48f).toLong(), c.fadeInShape, c.fadeOutShape); dirty = true }
     fun setAutoCrossfadeOn(on: Boolean) { autoCrossfade = on; e.setAutoCrossfade(on); dirty = true }
     /** Fades of every clip in [list] (one slider drag = one undo step). */
@@ -479,6 +547,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     /** Renders [c] with the pitch / speed / mode given (from its original file) and puts the result in its place. Runs in the background. */
     fun applyClipEdit(t: TrackM, c: ClipM, semis: Float, speed: Float, mode: Int, srcBpm: Float, recordIt: Boolean = true) {
         if (c.busy) return
+        if (c.trimmed && (Math.abs(semis - c.semis) > 1e-3f || Math.abs(speed - c.speed) > 1e-4f)) { message = "Pitch and speed apply to a whole clip: set them before splitting."; return }
         val oSemis = c.semis; val oSpeed = c.speed; val oMode = c.mode; val oBpm = c.srcBpm
         val sp = speed.coerceIn(0.25f, 4f); val se = semis.coerceIn(-48f, 48f)
         c.busy = true
@@ -512,6 +581,8 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
                 if (r == null) { message = "Could not load the processed clip."; return@withContext }
                 e.removeClip(c.engineId)
                 val n = ClipM(r[0].toInt(), f.absolutePath, c.name, c.start, r[1])
+                n.offsetFrames = c.offsetFrames; n.lengthFrames = minOf(c.lengthFrames, n.fileFrames - c.offsetFrames).coerceAtLeast(1L); if (n.trimmed) pushRange(n)
+                n.envelope = c.envelope; if (c.envelope.isNotEmpty()) pushEnvelope(n)
                 n.src = c.src; n.gainDb = c.gainDb; n.fadeInMs = c.fadeInMs; n.fadeOutMs = c.fadeOutMs; n.fadeInShape = c.fadeInShape; n.fadeOutShape = c.fadeOutShape; n.semis = se; n.speed = sp; n.mode = mode; n.srcBpm = srcBpm
                 e.setClipGain(n.engineId, Math.pow(10.0, n.gainDb / 20.0).toFloat()); pushFade(n)
                 t.clips[i] = n; dirty = true; c.replacedBy = n
@@ -1279,7 +1350,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
             .put("params", paramsJson(t)).put("lanes", lanesJson(t)).put("fx", fxJson(t.fx)).put("preset", t.presetName).put("nstate", JSONObject(t.states.toMap()))
             .put("clips", JSONArray().also { a -> t.clips.forEach { c -> a.put(JSONObject().put("path", mapPath(c.path)).put("src", mapPath(c.src)).put("start", c.start.toDouble())
                 .put("gain", c.gainDb.toDouble()).put("semis", c.semis.toDouble()).put("speed", c.speed.toDouble()).put("mode", c.mode).put("srcBpm", c.srcBpm.toDouble())
-                .also { o -> if (c.hasFades) o.put("fadeIn", c.fadeInMs.toDouble()).put("fadeOut", c.fadeOutMs.toDouble()).put("fadeInShape", c.fadeInShape).put("fadeOutShape", c.fadeOutShape) }) } }))
+                .also { o -> if (c.trimmed) o.put("offset", c.offsetFrames).put("length", c.lengthFrames); if (c.envelope.isNotEmpty()) o.put("env", JSONArray().also { ea -> c.envelope.forEach { p -> ea.put(JSONArray().put(p.frame).put(p.gain.toDouble())) } }); if (c.hasFades) o.put("fadeIn", c.fadeInMs.toDouble()).put("fadeOut", c.fadeOutMs.toDouble()).put("fadeInShape", c.fadeInShape).put("fadeOutShape", c.fadeOutShape) }) } }))
         root.put("tracks", arr).put("masterFx", fxJson(masterFx))
         if (buses.isNotEmpty()) root.put("buses", JSONArray().also { a -> buses.forEach { b -> a.put(JSONObject().put("name", b.name).put("gain", b.gain.toDouble()).put("pan", b.pan.toDouble()).put("stereo", b.stereo.toDouble()).put("mute", b.mute).put("output", busPos(b.output)).also { o -> if (b.fx.isNotEmpty()) o.put("fx", fxJson(b.fx)) }) } })
         val pats = JSONArray()
@@ -1690,6 +1761,8 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
                         if (w == src && (cl.semis != 0f || cl.speed != 1f)) { cl.semis = 0f; cl.speed = 1f }   // the processed copy is gone: back to the original
                         setClipGainDb(cl, c.optDouble("gain", 0.0).toFloat())
                         cl.fadeInMs = c.optDouble("fadeIn", 0.0).toFloat(); cl.fadeOutMs = c.optDouble("fadeOut", 0.0).toFloat(); cl.fadeInShape = c.optInt("fadeInShape", 0); cl.fadeOutShape = c.optInt("fadeOutShape", 0); if (cl.hasFades) pushFade(cl)
+                        if (c.has("offset")) { cl.offsetFrames = c.optLong("offset"); cl.lengthFrames = c.optLong("length", cl.fileFrames).coerceIn(1L, (cl.fileFrames - cl.offsetFrames).coerceAtLeast(1L)); pushRange(cl) }
+                        c.optJSONArray("env")?.let { ea -> cl.envelope = List(ea.length()) { k -> val q = ea.getJSONArray(k); EnvPt(q.getLong(0), q.getDouble(1).toFloat()) }; pushEnvelope(cl) }
                         dirty = false
                     } }
             }

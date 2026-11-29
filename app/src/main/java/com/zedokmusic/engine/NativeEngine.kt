@@ -42,6 +42,9 @@ object NativeEngine {
     external fun setTrackPan(id: Int, pan: Float)
     external fun setTrackWidth(id: Int, width: Float)
     external fun setMasterWidth(width: Float)
+    external fun cloneClip(id: Int, start: Long, offset: Long, length: Long): Int
+    external fun setClipRange(id: Int, offset: Long, length: Long): Boolean
+    external fun setClipEnvelope(id: Int, frames: LongArray, gains: FloatArray): Boolean
     external fun setClipFade(id: Int, fadeIn: Long, fadeOut: Long, shapeIn: Int, shapeOut: Int): Boolean
     external fun setAutoCrossfade(on: Boolean)
     external fun setClipFrozen(id: Int, frozen: Boolean): Boolean

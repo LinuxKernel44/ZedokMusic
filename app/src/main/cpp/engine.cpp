@@ -105,6 +105,26 @@ bool Engine::moveClip(int clipId, int64_t start) {
     edit([&](Project& p) { for (auto& t : p.tracks) for (auto& c : t.clips) if (c.id == clipId) { c.start = std::max<int64_t>(0, start); ok = true; } });
     return ok;
 }
+int Engine::cloneClip(int clipId, int64_t start, int64_t offset, int64_t length) {
+    int id = 0;
+    edit([&](Project& p) { for (auto& t : p.tracks) for (size_t i = 0; i < t.clips.size(); i++) if (t.clips[i].id == clipId) {
+        Clip c = t.clips[i]; c.id = nextClipId_++; c.start = std::max<int64_t>(0, start); c.offset = std::max<int64_t>(0, offset); c.length = std::max<int64_t>(1, length);
+        c.fadeIn = std::min(c.fadeIn, c.length); c.fadeOut = std::min(c.fadeOut, c.length); id = c.id; t.clips.push_back(c); return; } });
+    return id;
+}
+bool Engine::setClipRange(int clipId, int64_t offset, int64_t length) {
+    bool ok = false;
+    edit([&](Project& p) { for (auto& t : p.tracks) for (auto& c : t.clips) if (c.id == clipId) {
+        c.offset = std::max<int64_t>(0, offset); c.length = std::max<int64_t>(1, length);
+        c.fadeIn = std::min(c.fadeIn, c.length); c.fadeOut = std::min(c.fadeOut, c.length); ok = true; } });
+    return ok;
+}
+bool Engine::setClipEnvelope(int clipId, const std::vector<int64_t>& frames, const std::vector<float>& gains) {
+    bool ok = false;
+    edit([&](Project& p) { for (auto& t : p.tracks) for (auto& c : t.clips) if (c.id == clipId) {
+        c.envFrames = frames; c.envGains = gains; ok = true; } });
+    return ok;
+}
 bool Engine::setClipFade(int clipId, int64_t fadeIn, int64_t fadeOut, int shapeIn, int shapeOut) {
     bool ok = false;
     edit([&](Project& p) { for (auto& t : p.tracks) for (auto& c : t.clips) if (c.id == clipId) {
@@ -301,10 +321,20 @@ void Engine::accumulateDry(const Project& p, int64_t pos, int n, MixState& ms, i
             if (ce <= cs) continue;
             const float* src = c.audio->data();
             int64_t total = (int64_t)(c.audio->size() / 2);
+            const size_t ne = c.envFrames.size(); size_t ek = 0;
+            if (ne) { const int64_t rel = cs - c.start; while (ek + 1 < ne && c.envFrames[ek + 1] <= rel) ek++; }
             for (int64_t f = cs; f < ce; f++) {
                 int64_t si = c.offset + (f - c.start); if (si < 0 || si >= total) continue;
                 int o = (int)(f - pos) * 2;
                 float g = c.gain; const int64_t i = f - c.start;
+                if (ne) {   // volume envelope: flat before the first point and after the last, linear between points
+                    while (ek + 1 < ne && c.envFrames[ek + 1] <= i) ek++;
+                    float e;
+                    if (i <= c.envFrames[0]) e = c.envGains[0];
+                    else if (ek + 1 >= ne) e = c.envGains[ne - 1];
+                    else { const int64_t a = c.envFrames[ek], b = c.envFrames[ek + 1]; const float u = b > a ? (float)(i - a) / (float)(b - a) : 1.f; e = c.envGains[ek] + (c.envGains[ek + 1] - c.envGains[ek]) * u; }
+                    g *= e;
+                }
                 if (i < c.efIn) g *= fadeCurve(c.efShapeIn, (float)i / (float)c.efIn);
                 if (i >= c.length - c.efOut) g *= fadeCurve(c.efShapeOut, (float)(c.length - i) / (float)c.efOut);
                 tb[o] += src[si * 2] * g; tb[o + 1] += src[si * 2 + 1] * g;

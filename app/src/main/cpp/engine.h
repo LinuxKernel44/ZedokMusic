@@ -35,6 +35,8 @@ struct Clip {
     uint8_t shapeIn = 0, shapeOut = 0;
     int64_t efIn = 0, efOut = 0;       // what is played: the larger of the fade and the crossfade with an overlapping clip (computed by Engine::planFades)
     uint8_t efShapeIn = 0, efShapeOut = 0;
+    std::vector<int64_t> envFrames;     // volume envelope: points (frames from the start of the clip, ascending) and linear gains; empty = none
+    std::vector<float> envGains;
     bool frozen = false; // the rendered audio of a frozen track: played only while the track is frozen (the track's own clips are then silent)
 };
 
@@ -183,6 +185,9 @@ public:
     bool removeClip(int clipId);
     bool moveClip(int clipId, int64_t start);
     bool setClipGain(int clipId, float gain);
+    int cloneClip(int clipId, int64_t start, int64_t offset, int64_t length);   // a second clip on the same track sharing the same audio (split); returns its id, 0 on failure
+    bool setClipRange(int clipId, int64_t offset, int64_t length);            // which part of the audio plays
+    bool setClipEnvelope(int clipId, const std::vector<int64_t>& frames, const std::vector<float>& gains);
     bool setClipFade(int clipId, int64_t fadeIn, int64_t fadeOut, int shapeIn, int shapeOut);
     void setAutoCrossfade(bool on);
     bool setClipFrozen(int clipId, bool frozen);  // marks a clip as the render of a frozen track

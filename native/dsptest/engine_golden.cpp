@@ -242,6 +242,19 @@ static int fadeChecks() {
     const float a = at(on, 1.25); check("crossfade: the middle of the overlap is sin+cos of 45 degrees (0.707)", std::fabs(a - 0.5f * 1.41421356f) < 3e-3, a);
     check("crossfade: outside the overlap nothing changes", std::fabs(at(on, 0.5) - 0.5f) < 1e-3 && std::fabs(at(on, 2.0) - 0.5f) < 1e-3, at(on, 2.0));
     (void)skip;
+    // split: the same audio cut in two clips plays exactly like the whole clip
+    const auto whole = renderWith(2.0, [&](Engine& e) { int t = e.addTrack(); e.addClip(t, tone(220, 1.5, 0.5), 0, 0, 1.5 * R, 1.f); });
+    const auto split = renderWith(2.0, [&](Engine& e) { int t = e.addTrack(); auto a = tone(220, 1.5, 0.5); int c = e.addClip(t, a, 0, 0, 1.5 * R, 1.f);
+        const int64_t cut = (int64_t)(0.6 * R); int d = e.cloneClip(c, cut, cut, 1.5 * R - cut); e.setClipRange(c, 0, cut); (void)d; });
+    check("split: two halves of one clip sound like the whole (<= 1e-6)", maxDiff(whole, split) < 1e-6, maxDiff(whole, split));
+    const auto trimmed = renderWith(2.0, [&](Engine& e) { int t = e.addTrack(); int c = e.addClip(t, dc(1.5, 0.5), 0, 0, 1.5 * R, 1.f); e.setClipRange(c, R / 2, R / 2); });
+    check("trim: only the chosen part plays (0.5 s, silence after)", std::fabs(at(trimmed, 0.25) - 0.5f) < 1e-3 && std::fabs(at(trimmed, 0.75)) < 1e-6, at(trimmed, 0.75));
+    // volume envelope: points (0, 0) (0.5 s, 1) (1 s, 0.5); flat after the last point
+    const auto envd = renderWith(2.0, [&](Engine& e) { int t = e.addTrack(); int c = e.addClip(t, dc(1.5, 0.5), 0, 0, 1.5 * R, 1.f); e.setClipEnvelope(c, {0, R / 2, R}, {0.f, 1.f, 0.5f}); });
+    check("envelope: rising segment (0.25 s: half of 0.5)", std::fabs(at(envd, 0.25) - 0.25f) < 2e-3, at(envd, 0.25));
+    check("envelope: at a point (0.5 s: full)", std::fabs(at(envd, 0.5) - 0.5f) < 2e-3, at(envd, 0.5));
+    check("envelope: falling segment (0.75 s: 0.75 of 0.5)", std::fabs(at(envd, 0.75) - 0.375f) < 2e-3, at(envd, 0.75));
+    check("envelope: flat after the last point (1.25 s: 0.5 of 0.5)", std::fabs(at(envd, 1.25) - 0.25f) < 2e-3, at(envd, 1.25));
     return fails;
 }
 
