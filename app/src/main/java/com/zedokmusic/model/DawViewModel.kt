@@ -280,8 +280,8 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     var rowScale by mutableFloatStateOf(1f)
     /** Height factor of the piano roll's note rows (pinch vertically to change it). */
     var rollRowScale by mutableFloatStateOf(1f)
-    /** The velocity lane under the piano roll is shown. */
-    var velocityPane by mutableStateOf(true)
+    /** The velocity lane under the piano roll is shown (off by default; the "Vel" button toggles it). */
+    var velocityPane by mutableStateOf(false)
     /** What the lane under the piano roll shows: 0 velocity, 1 pan, 2 cutoff, 3 resonance, 4 fine pitch, 5 release. */
     var noteLane by mutableIntStateOf(0)
     private var ppbValue by mutableFloatStateOf(44f)
