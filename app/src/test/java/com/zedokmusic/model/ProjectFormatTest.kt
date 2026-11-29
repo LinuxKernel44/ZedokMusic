@@ -35,15 +35,16 @@ class ProjectFormatTest {
     }
 
     @Test fun currentFormatIsLeftAsItIs() {
-        val src = witness("v11_current.zedok")
-        val r = ProjectFormat.migrate(witness("v11_current.zedok"))
+        val src = witness("v12_current.zedok")
+        val r = ProjectFormat.migrate(witness("v12_current.zedok"))
         assertEquals(src.toString(), r.toString())
         assertEquals(2, r.getJSONArray("buses").length()); assertEquals(1, r.getJSONArray("tracks").getJSONObject(0).getJSONArray("sends").length())
         assertTrue(r.getBoolean("autoCrossfade")); assertEquals(0.25, r.getJSONArray("tracks").getJSONObject(1).getJSONArray("clips").getJSONObject(0).getDouble("fadeIn"), 0.0)
         assertEquals(24000, r.getJSONArray("tracks").getJSONObject(1).getJSONArray("clips").getJSONObject(0).getInt("offset")); assertEquals(3, r.getJSONArray("tracks").getJSONObject(1).getJSONArray("clips").getJSONObject(0).getJSONArray("env").length())
         assertEquals(1, r.getJSONArray("tracks").getJSONObject(0).getJSONArray("lanes").getJSONObject(1).getJSONArray("lfo").getInt(0))
         assertTrue(r.getBoolean("scaleSnap")); assertEquals(1, r.getJSONArray("tracks").getJSONObject(0).getJSONArray("lanes").getJSONObject(2).getJSONArray("peak").getInt(0))
-        assertEquals(11, ProjectFormat.CURRENT)
+        assertEquals(3, r.getJSONArray("tracks").getJSONObject(0).getJSONArray("lanes").getJSONObject(3).getJSONArray("link").getInt(1))
+        assertEquals(12, ProjectFormat.CURRENT)
     }
 
     @Test fun olderWitnessesGainNothingForRouting() {   // format 5 -> 6 adds no key: a project without buses mixes straight into the master

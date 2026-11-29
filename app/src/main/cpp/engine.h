@@ -69,6 +69,9 @@ struct AutoLane {
     bool lfo = false; uint8_t lfoShape = 0; float lfoCycles = 1.f, lfoDepth = 0.25f, lfoCenter = 0.5f; double lfoPhase = 0.0;
     // a peak controller lane: follows the level of track [peakSrc] (before its fader) and maps it onto [peakLo, peakHi] (inverted: loud = low), see Engine::peakValue
     bool peak = false; int peakSrc = 0; float peakAtk = 5.f, peakRel = 150.f, peakLo = 0.f, peakHi = 1.f, peakBoost = 1.f; bool peakInv = true;
+    // a link lane: the parameter is a function of another parameter (track linkSrcTrack, parameter linkSrcParam), which may itself be automated: input range -> optional inversion -> curve (x^gamma) -> output range
+    bool link = false; int linkSrcTrack = 0, linkSrcParam = 0; float linkInLo = 0.f, linkInHi = 1.f, linkOutLo = 0.f, linkOutHi = 1.f, linkGamma = 1.f; bool linkInv = false;
+    std::shared_ptr<PluginBridge> linkBridge; const std::vector<AutoLane>* linkLanes = nullptr;   // the source track's plugin and lanes inside the same Project (set by Engine::planLinks)
     mutable float env = 0.f; mutable int64_t envPos = -1;   // the follower's state (the audio thread moves it; a lane that is rebuilt starts from the copy)
     double bpm0 = 120.0; std::vector<int64_t> tmFrames; std::vector<double> tmBpm;   // the tempo map the LFO follows (copied by Engine::planLfo whenever the project changes)
 };  // shape of the segment starting at each point: 0 linear, 1 step, 2 smooth
@@ -319,6 +322,8 @@ private:
     void planLfo(Project& p) const;
     void appendAutomation(const std::vector<AutoLane>& lanes, int64_t pos, float* last, ZkParamChange* ch, int& nc) const;
     float peakValue(const AutoLane& l, int64_t pos) const;
+    float laneValue(const AutoLane& l, int64_t pos, int depth = 0) const;
+    void planLinks(Project& p) const;
     std::atomic<float> trackLevel_[kMaxTracks];                          // audio thread: peak of each track's signal (after its effects, before its fader) in the last block
     // Master gain and meter.
     /** Orders p.busOrder so that every bus comes after the buses routed into it. */

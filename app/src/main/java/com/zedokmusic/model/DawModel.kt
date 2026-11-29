@@ -142,7 +142,13 @@ data class LfoSpec(val shape: Int = 0, val cycles: Float = 1f, val depth: Float 
  *  [attackMs] / [releaseMs] set how fast it follows, [boostDb] how sensitive it is (a quiet track still moves the parameter all the way). */
 data class PeakSpec(val source: Int, val attackMs: Float = 5f, val releaseMs: Float = 150f, val lo: Float = 0f, val hi: Float = 1f, val invert: Boolean = true, val boostDb: Float = 0f)
 
+/** A link: the parameter is a function of another one (parameter [srcParam] of the track with engine id [srcTrack], which may itself be automated): the source is read between [inLo] and [inHi],
+ *  optionally inverted, bent by the curve [gamma] (1 = straight, above 1 = slow start, below 1 = fast start) and mapped onto [outLo]..[outHi] of this parameter. */
+data class LinkSpec(val srcTrack: Int, val srcParam: Int, val srcName: String, val inLo: Float = 0f, val inHi: Float = 1f, val outLo: Float = 0f, val outHi: Float = 1f, val invert: Boolean = false, val gamma: Float = 1f)
+
 class AutoLane(val paramName: String, var paramIndex: Int) {
+    /** Not null: this lane is a link to another parameter (its points are ignored). */
+    var link by androidx.compose.runtime.mutableStateOf<LinkSpec?>(null)
     /** Not null: this lane is a peak controller (its points are ignored). */
     var peak by androidx.compose.runtime.mutableStateOf<PeakSpec?>(null)
     val points = androidx.compose.runtime.mutableStateListOf<AutoPoint>()

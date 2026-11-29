@@ -211,6 +211,7 @@ J(void, setAutomation, jint track, jlongArray meta, jlongArray frames, jfloatArr
         o += c;
         if (m[i * 3 + 2] == 1 && q) { l.lfo = true; l.lfoShape = (uint8_t)std::clamp((int)q[0], 0, 5); l.lfoCycles = std::clamp(q[1], 0.01f, 64.f); l.lfoDepth = std::clamp(q[2], 0.f, 1.f); l.lfoCenter = std::clamp(q[3], 0.f, 1.f); l.lfoPhase = q[4]; lanes.push_back(std::move(l)); }
         else if (m[i * 3 + 2] == 2 && q) { l.peak = true; l.peakSrc = (int)q[0]; l.peakAtk = std::clamp(q[1], 0.f, 2000.f); l.peakRel = std::clamp(q[2], 0.f, 5000.f); l.peakLo = std::clamp(q[3], 0.f, 1.f); l.peakHi = std::clamp(q[4], 0.f, 1.f); l.peakInv = q[5] > 0.5f; l.peakBoost = std::clamp(q[6], 0.f, 64.f); lanes.push_back(std::move(l)); }
+        else if (m[i * 3 + 2] == 3 && q) { l.link = true; l.linkSrcTrack = (int)q[0]; l.linkSrcParam = (int)q[1]; l.linkInLo = std::clamp(q[2], 0.f, 1.f); l.linkInHi = std::clamp(q[3], 0.f, 1.f); l.linkOutLo = std::clamp(q[4], 0.f, 1.f); l.linkOutHi = std::clamp(q[5], 0.f, 1.f); l.linkInv = q[6] > 0.5f; l.linkGamma = std::clamp(q[7], 0.1f, 10.f); lanes.push_back(std::move(l)); }
         else if (!l.frames.empty()) lanes.push_back(std::move(l));
     }
     eng().setAutomation(track, std::move(lanes));

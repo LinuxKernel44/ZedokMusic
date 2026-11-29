@@ -35,6 +35,9 @@ fun AutomationView(vm: DawViewModel) {
     var pickLfo by remember { mutableStateOf(false) }
     var pickPeak by remember { mutableStateOf<TrackM?>(null) }   // a source chosen: the next parameter becomes a peak controller
     var choosingSource by remember { mutableStateOf(false) }
+    var linkSrcChoice by remember { mutableStateOf(false) }         // + Link, step 1: which track has the source parameter
+    var linkSrcTrack by remember { mutableStateOf<TrackM?>(null) }  // step 2: which parameter of it
+    var linkSrcParam by remember { mutableStateOf<Int?>(null) }     // step 3: which parameter of this track follows it
     val short = LocalShort.current
     var sel by remember(lane) { mutableIntStateOf(-1) }  // selected point (its outgoing segment gets the shape buttons)
     Column(Modifier.fillMaxSize().background(Zk.bg)) {
@@ -47,9 +50,10 @@ fun AutomationView(vm: DawViewModel) {
             LabelButton("+ Param", false, w = 78.dp) { pickLfo = false; pickPeak = null; picking = true }
             LabelButton("+ LFO", false, w = 64.dp) { pickLfo = true; pickPeak = null; picking = true }
             LabelButton("+ Peak", false, w = 70.dp) { choosingSource = true }
+            LabelButton("+ Link", false, w = 70.dp) { linkSrcChoice = true }
             if (lane != null) LabelButton("Delete", false, w = 64.dp) { vm.removeLane(t, lane) }
         }
-        if (lane != null && lane.lfo == null && lane.peak == null) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (short) 2.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (lane != null && lane.lfo == null && lane.peak == null && lane.link == null) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (short) 2.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val cur = lane.points.getOrNull(sel)
             Text(if (cur == null) "Tap a point to choose its curve" else "Curve after the point:", color = Zk.dim, fontSize = 11.sp, modifier = Modifier.weight(1f))
             listOf("Line" to 0, "Step" to 1, "Smooth" to 2).forEach { (label, sh) ->
@@ -62,8 +66,15 @@ fun AutomationView(vm: DawViewModel) {
         if (lane == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Tap \"+ Param\" to automate a parameter.", color = Zk.dim, fontSize = 13.sp) }
         else if (lane.lfo != null) LfoEditor(vm, t, lane)
         else if (lane.peak != null) PeakEditor(vm, t, lane)
+        else if (lane.link != null) LinkEditor(vm, t, lane)
         else LaneEditor(vm, t, lane, sel) { sel = it }
     }
+    if (linkSrcChoice) AlertDialog(onDismissRequest = { linkSrcChoice = false }, containerColor = Zk.panel, title = { Text("Link to a parameter of…") }, text = {
+        Column { vm.tracks.filter { it.pluginState == 2 }.forEach { s -> Text(s.name + if (s === t) " (this one)" else "", color = s.color, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().clickable { linkSrcTrack = s; linkSrcChoice = false }.padding(vertical = 10.dp)) }
+            Text("Pick the track that has the knob that will drive this one. The link follows it while you turn it and while it is automated.", color = Zk.dim, fontSize = 12.sp) }
+    }, confirmButton = { TextButton({ linkSrcChoice = false }) { Text("Cancel") } })
+    linkSrcTrack?.let { st -> if (linkSrcParam == null) ParamPicker(vm, st, "Source parameter (${st.name})", onPick = { idx -> linkSrcParam = idx }, onDismiss = { linkSrcTrack = null })
+        else ParamPicker(vm, t, "Parameter that follows it", onPick = { idx -> vm.addLinkLane(t, idx, st, linkSrcParam!!)?.let { vm.laneSelected = it }; linkSrcTrack = null; linkSrcParam = null }, onDismiss = { linkSrcTrack = null; linkSrcParam = null }) }
     if (choosingSource) AlertDialog(onDismissRequest = { choosingSource = false }, containerColor = Zk.panel, title = { Text("Follow the level of…") }, text = {
         Column { vm.tracks.filter { it !== t }.forEach { s -> Text(s.name, color = s.color, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().clickable { pickPeak = s; choosingSource = false; pickLfo = false; picking = true }.padding(vertical = 10.dp)) }
             if (vm.tracks.size < 2) Text("Add another track first: a peak controller follows the level of a different track (for example a kick, to duck a bass).", color = Zk.dim, fontSize = 12.sp) }
@@ -137,11 +148,11 @@ private fun LaneEditor(vm: DawViewModel, t: TrackM, lane: AutoLane, sel: Int, on
 }
 
 @Composable
-private fun ParamPicker(vm: DawViewModel, t: TrackM, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+private fun ParamPicker(vm: DawViewModel, t: TrackM, title: String = "Automate a parameter", onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val params = remember(t.id) { vm.loadParams(t) }
     val shown = remember(params, query) { params.filter { query.isBlank() || it.name.contains(query, true) }.take(200) }
-    AlertDialog(onDismissRequest = onDismiss, confirmButton = { TextButton(onDismiss) { Text("Cancel") } }, title = { Text("Automate a parameter") }, text = {
+    AlertDialog(onDismissRequest = onDismiss, confirmButton = { TextButton(onDismiss) { Text("Cancel") } }, title = { Text(title) }, text = {
         Column {
             OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth())
             LazyColumn(Modifier.heightIn(max = dialogListMax(360.dp))) {
@@ -216,5 +227,36 @@ private fun PeakEditor(vm: DawViewModel, t: TrackM, lane: AutoLane) {
         row("Lowest", sp.lo, 0f..1f, "${(sp.lo * 100).toInt()}%") { vm.setLanePeak(t, lane, sp.copy(lo = it)) }
         row("Highest", sp.hi, 0f..1f, "${(sp.hi * 100).toInt()}%") { vm.setLanePeak(t, lane, sp.copy(hi = it)) }
         Text("${lane.paramName} follows the level of ${src?.name ?: "the track"} (before its fader, so a muted track still works): ${if (sp.invert) "the louder it is, the lower the parameter goes, down to ${(sp.lo * 100).toInt()}%" else "the louder it is, the higher the parameter goes, up to ${(sp.hi * 100).toInt()}%"}. Sensitivity makes a quiet track move it all the way; Release is how long it takes to come back. Like a sidechain, using a parameter (a volume or a cutoff). Delete removes it.", color = Zk.dim, fontSize = 10.sp)
+    }
+}
+
+/** Editor of a link lane: which parameter it follows, the part of the source it listens to, the part of this parameter it moves, inversion and curve, with a picture of the transfer. */
+@Composable
+private fun LinkEditor(vm: DawViewModel, t: TrackM, lane: AutoLane) {
+    val sp = lane.link ?: return
+    val src = vm.tracks.firstOrNull { it.id == sp.srcTrack }
+    val short = LocalShort.current
+    Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(if (short) 3.dp else 8.dp)) {
+        Text("Follows: ${src?.name ?: "(track removed)"} · ${sp.srcName}", color = src?.color ?: Zk.danger, fontSize = 14.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LabelButton("Normal", !sp.invert, w = 90.dp) { vm.setLaneLink(t, lane, sp.copy(invert = false)) }
+            LabelButton("Inverted", sp.invert, w = 90.dp) { vm.setLaneLink(t, lane, sp.copy(invert = true)) }
+        }
+        @Composable fun row(label: String, v: Float, range: ClosedFloatingPointRange<Float>, text: String, set: (Float) -> Unit) {
+            Row(verticalAlignment = Alignment.CenterVertically) { Text(label, color = Zk.dim, fontSize = 11.sp, modifier = Modifier.width(86.dp)); Slider(v, set, Modifier.weight(1f), valueRange = range); Text(text, color = Zk.text, fontSize = 11.sp, modifier = Modifier.width(54.dp)) }
+        }
+        row("Source from", sp.inLo, 0f..1f, "${(sp.inLo * 100).toInt()}%") { vm.setLaneLink(t, lane, sp.copy(inLo = it.coerceAtMost(sp.inHi - 0.01f))) }
+        row("Source to", sp.inHi, 0f..1f, "${(sp.inHi * 100).toInt()}%") { vm.setLaneLink(t, lane, sp.copy(inHi = it.coerceAtLeast(sp.inLo + 0.01f))) }
+        row("Moves from", sp.outLo, 0f..1f, "${(sp.outLo * 100).toInt()}%") { vm.setLaneLink(t, lane, sp.copy(outLo = it)) }
+        row("Moves to", sp.outHi, 0f..1f, "${(sp.outHi * 100).toInt()}%") { vm.setLaneLink(t, lane, sp.copy(outHi = it)) }
+        row("Curve", Math.log(sp.gamma.toDouble()).toFloat() / Math.log(4.0).toFloat(), -1f..1f, if (Math.abs(sp.gamma - 1f) < 0.02f) "straight" else "%.2f".format(sp.gamma)) { vm.setLaneLink(t, lane, sp.copy(gamma = Math.pow(4.0, it.toDouble()).toFloat())) }
+        Canvas(Modifier.fillMaxWidth().height(if (short) 70.dp else 120.dp).background(Zk.panel)) {
+            val w = size.width; val h = size.height; val path = Path(); val n = 100
+            for (i in 0..n) { val x = i / n.toFloat(); var u = ((x - sp.inLo) / (sp.inHi - sp.inLo).coerceAtLeast(0.01f)).coerceIn(0f, 1f); if (sp.invert) u = 1f - u; u = Math.pow(u.toDouble(), sp.gamma.toDouble()).toFloat()
+                val y = (sp.outLo + (sp.outHi - sp.outLo) * u).coerceIn(0f, 1f); val px = w * x; val py = h * (1f - y); if (i == 0) path.moveTo(px, py) else path.lineTo(px, py) }
+            drawLine(Zk.line, Offset(0f, h), Offset(w, 0f), 1f)
+            drawPath(path, t.color, style = Stroke(3f))
+        }
+        Text("${lane.paramName} is a function of ${sp.srcName} (${src?.name ?: "the track"}): the source is read between ${(sp.inLo * 100).toInt()}% and ${(sp.inHi * 100).toInt()}%${if (sp.invert) ", inverted" else ""}, bent by the curve, and moves ${lane.paramName} between ${(sp.outLo * 100).toInt()}% and ${(sp.outHi * 100).toInt()}%. The picture is the source (across) against this parameter (up). Delete removes the link.", color = Zk.dim, fontSize = 10.sp)
     }
 }

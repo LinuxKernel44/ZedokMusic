@@ -297,6 +297,35 @@ static int peakChecks() {
     return fails;
 }
 
+// ---- link lanes: one parameter drives another (the source may be automated) ----
+static int linkChecks() {
+    int fails = 0; auto check = [&](const char* what, bool ok, double v) { printf("link: %-72s %s (%.3f)\n", what, ok ? "ok" : "FAILED", v); if (!ok) fails++; };
+    const auto rmsWin = [&](const std::vector<float>& o, double a, double b) { double sum = 0; size_t n = 0; for (size_t i = (size_t)(a * kProjectRate); i < (size_t)(b * kProjectRate) && 2 * i < o.size(); i++, n++) sum += (double)o[2 * i] * o[2 * i]; return std::sqrt(sum / std::max<size_t>(1, n)); };
+    const auto volOf = [&](Engine& e, int t) { int v = -1; for (int i = 0; i < e.paramCount(t); i++) { std::string n, u; float d = 0; int st = 0; if (e.paramInfo(t, i, &n, &u, &d, &st) && n == "Volume") v = i; } return v; };
+    for (int inv = 0; inv < 2; inv++) {
+        auto ep = std::make_unique<Engine>(); Engine& e = *ep;
+        int a = e.addTrack(); e.createNativePlugin(a, "hybrid");                    // the source: silent, but its Volume is driven by a square LFO (0.9 / 0.1, 2 Hz at 120 BPM)
+        int b = e.addTrack(); e.createNativePlugin(b, "hybrid"); notes(e, b, {{45, 0.0, 3.8, 100}});
+        const int va = volOf(e, a), vb = volOf(e, b);
+        AutoLane src; src.param = va; src.lfo = true; src.lfoShape = 4; src.lfoCycles = 1.f; src.lfoDepth = 0.4f; src.lfoCenter = 0.5f; e.setAutomation(a, {src});
+        AutoLane lk; lk.param = vb; lk.link = true; lk.linkSrcTrack = a; lk.linkSrcParam = va; lk.linkInLo = 0.f; lk.linkInHi = 1.f; lk.linkOutLo = 0.1f; lk.linkOutHi = 0.9f; lk.linkInv = inv != 0; e.setAutomation(b, {lk});
+        std::vector<float> o; e.renderMix(0, 4 * kProjectRate, 0, o);
+        const double h1 = rmsWin(o, 0.10, 0.22), l1 = rmsWin(o, 0.35, 0.47);   // LFO high first (0..0.25 s), low second (0.25..0.5 s)
+        char t[120]; snprintf(t, sizeof t, inv ? "inverted link: the target is quiet while the source is high (>= 15 dB)" : "link: the target follows the automated source: loud while it is high (>= 15 dB)");
+        const double d = inv ? 20 * std::log10(l1 / h1) : 20 * std::log10(h1 / l1); check(t, d > 15, d);
+    }
+    { auto ep = std::make_unique<Engine>(); Engine& e = *ep;   // the source is not automated: its value is the one the plugin has (set by the user)
+        int a = e.addTrack(); e.createNativePlugin(a, "hybrid"); int b = e.addTrack(); e.createNativePlugin(b, "hybrid"); notes(e, b, {{45, 0.0, 3.8, 100}});
+        const int va = volOf(e, a), vb = volOf(e, b); e.setParam(a, va, 0.15f);
+        AutoLane lk; lk.param = vb; lk.link = true; lk.linkSrcTrack = a; lk.linkSrcParam = va; lk.linkOutLo = 0.0f; lk.linkOutHi = 1.0f; e.setAutomation(b, {lk});
+        std::vector<float> o; e.renderMix(0, 2 * kProjectRate, 0, o); const double low = rmsWin(o, 0.5, 1.5);
+        auto ep2 = std::make_unique<Engine>(); Engine& e2 = *ep2; int a2 = e2.addTrack(); e2.createNativePlugin(a2, "hybrid"); int b2 = e2.addTrack(); e2.createNativePlugin(b2, "hybrid"); notes(e2, b2, {{45, 0.0, 3.8, 100}});
+        e2.setParam(a2, volOf(e2, a2), 0.85f); AutoLane lk2 = lk; lk2.linkSrcTrack = a2; lk2.param = volOf(e2, b2); lk2.linkSrcParam = volOf(e2, a2); e2.setAutomation(b2, {lk2});
+        std::vector<float> o2; e2.renderMix(0, 2 * kProjectRate, 0, o2); const double high = rmsWin(o2, 0.5, 1.5);
+        check("a static source value (0.15 vs 0.85) scales the target (>= 10 dB apart)", 20 * std::log10(high / low) > 10, 20 * std::log10(high / low)); }
+    return fails;
+}
+
 // ---- per-note properties (pan, fine pitch, cutoff, release) through the whole chain: project note -> engine event -> instrument ----
 static void oneNote(Engine& e, const char* plugin, int pitch, double lenSec, int8_t pan, int8_t cutoff, int8_t res, int8_t fine, int8_t release) {
     int t = e.addTrack(); e.createNativePlugin(t, plugin);
@@ -402,6 +431,7 @@ int main(int argc, char** argv) {
     fails += fadeChecks();
     fails += lfoChecks();
     fails += peakChecks();
+    fails += linkChecks();
     fails += notePropChecks();
     fails += tempoMapChecks();
     if (mode == "--update") { FILE* f = fopen(file.c_str(), "w"); if (!f) return 2; fputs(table.c_str(), f); fclose(f); printf("wrote %s\n", file.c_str()); }

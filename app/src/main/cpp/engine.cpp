@@ -46,6 +46,7 @@ template <class F> void Engine::edit(F&& f) {
     planLatency(*p);
     planFades(*p);
     planLfo(*p);
+    planLinks(*p);
     publish(std::move(p));
 }
 void Engine::releaseRetired() {
@@ -181,6 +182,18 @@ void Engine::planLfo(Project& p) const {
     for (auto& t : p.tracks) { one(t.lanes); for (auto& f : t.fx) one(f.lanes); }
     for (auto& f : p.masterFx) one(f.lanes);
     for (auto& b : p.buses) for (auto& f : b.fx) one(f.lanes);
+}
+void Engine::planLinks(Project& p) const {
+    for (auto& t : p.tracks) {
+        auto one = [&](std::vector<AutoLane>& lanes) {
+            for (auto& l : lanes) if (l.link) {
+                l.linkBridge.reset(); l.linkLanes = nullptr;
+                for (auto& s : p.tracks) if (s.id == l.linkSrcTrack) { l.linkBridge = s.plugin; l.linkLanes = &s.lanes; break; }
+            }
+        };
+        one(t.lanes); for (auto& f : t.fx) one(f.lanes);
+    }
+    for (auto& f : p.masterFx) for (auto& l : f.lanes) if (l.link) { l.linkBridge.reset(); l.linkLanes = nullptr; for (auto& s : p.tracks) if (s.id == l.linkSrcTrack) { l.linkBridge = s.plugin; l.linkLanes = &s.lanes; break; } }
 }
 void Engine::setTempoMap(std::vector<int64_t> frames, std::vector<double> bpms) {
     edit([&](Project& p) {
@@ -933,17 +946,32 @@ float Engine::peakValue(const AutoLane& l, int64_t pos) const {
     const int src = l.peakSrc; const float level = (src >= 0 && src < kMaxTracks) ? trackLevel_[src].load(std::memory_order_relaxed) : 0.f;
     const float target = std::min(1.f, level * l.peakBoost);
     double dt = (l.envPos >= 0 && pos > l.envPos) ? (double)(pos - l.envPos) / kProjectRate : 0.003; if (dt > 0.5) dt = 0.003;   // seconds since the last evaluation
-    l.envPos = pos;
-    const float ms = target > l.env ? l.peakAtk : l.peakRel;
-    const float a = ms <= 0.5f ? 1.f : 1.f - std::exp(-(float)dt / (ms * 0.001f));
-    l.env += (target - l.env) * a;
+    if (pos != l.envPos) {   // a second look at the same moment (a link reading this lane) does not move the follower again
+        l.envPos = pos;
+        const float ms = target > l.env ? l.peakAtk : l.peakRel;
+        const float a = ms <= 0.5f ? 1.f : 1.f - std::exp(-(float)dt / (ms * 0.001f));
+        l.env += (target - l.env) * a;
+    }
     const float x = l.peakInv ? 1.f - l.env : l.env;
     return std::clamp(l.peakLo + (l.peakHi - l.peakLo) * x, 0.f, 1.f);
+}
+float Engine::laneValue(const AutoLane& l, int64_t pos, int depth) const {
+    if (l.peak) return peakValue(l, pos);
+    if (l.link) {
+        float x = -1.f;
+        if (depth < 2 && l.linkLanes) for (auto& s : *l.linkLanes) if (s.param == l.linkSrcParam && &s != &l && !s.link) { x = laneValue(s, pos, depth + 1); break; }   // the source is automated: use its lane
+        if (x < 0.f) x = l.linkBridge ? l.linkBridge->paramValue(l.linkSrcParam) : 0.f;                                                                              // otherwise the value the plugin has now
+        const float span = l.linkInHi - l.linkInLo; float u = span > 1e-6f ? (x - l.linkInLo) / span : 0.f; u = std::clamp(u, 0.f, 1.f);
+        if (l.linkInv) u = 1.f - u;
+        if (l.linkGamma != 1.f) u = std::pow(u, l.linkGamma);
+        return std::clamp(l.linkOutLo + (l.linkOutHi - l.linkOutLo) * u, 0.f, 1.f);
+    }
+    return laneValueAt(l, pos);
 }
 void Engine::appendAutomation(const std::vector<AutoLane>& lanes, int64_t pos, float* last, ZkParamChange* ch, int& nc) const {
     for (size_t i = 0; i < lanes.size() && i < (size_t)kMaxLanes; i++) {
         if (nc >= ZK_MAX_PARAM_CHANGES) break;
-        const float v = lanes[i].peak ? peakValue(lanes[i], pos) : laneValueAt(lanes[i], pos);
+        const float v = laneValue(lanes[i], pos);
         if (std::isnan(last[i]) || std::fabs(v - last[i]) > 0.0005f) { ch[nc++] = ZkParamChange{(uint32_t)lanes[i].param, v}; last[i] = v; }
     }
 }
