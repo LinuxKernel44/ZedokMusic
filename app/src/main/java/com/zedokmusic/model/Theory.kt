@@ -27,5 +27,11 @@ object Theory {
     )
     fun inScale(pitch: Int, root: Int, type: Int): Boolean { val s = SCALES.getOrNull(type)?.steps ?: return true; if (s.isEmpty()) return true; return ((pitch - root) % 12 + 12) % 12 in s }
     fun isRoot(pitch: Int, root: Int) = ((pitch - root) % 12 + 12) % 12 == 0
+    /** [pitch] itself when it is in the scale, else the nearest MIDI note that is (a tie goes to the lower one); [pitch] when the scale is "none" or nothing is found. */
+    fun nearestInScale(pitch: Int, root: Int, type: Int): Int {
+        if (type <= 0) return pitch
+        for (d in 0..12) { val lo = pitch - d; if (lo in 0..127 && inScale(lo, root, type)) return lo; val hi = pitch + d; if (d > 0 && hi in 0..127 && inScale(hi, root, type)) return hi }
+        return pitch
+    }
     fun label(root: Int, type: Int): String = if (type <= 0) "No scale" else NAMES[root.coerceIn(0, 11)] + " " + SCALES[type].label.substringBefore(" (").lowercase().replace("natural", "").trim()
 }

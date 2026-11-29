@@ -160,6 +160,14 @@ fun PianoRollView(vm: DawViewModel, track: TrackM, pxPerBeat: Float) {
         Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
             Text("Rows in the scale are lighter, the others darker, the root is tinted. Saved with the project.", color = Zk.dim, fontSize = 12.sp)
             Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Snap live notes to the scale", color = Zk.text, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    Text(if (scaleType <= 0) "Choose a scale first (it is set to none)." else "Notes played on the MIDI keyboard or the on-screen keyboard sound the nearest note of the scale (a tie goes down). Notes placed in the piano roll, the rack or the drum pads are never moved, so you can still leave the scale.", color = Zk.dim, fontSize = 11.sp)
+                }
+                androidx.compose.material3.Switch(vm.scaleSnap, { vm.changeScaleSnap(it) }, enabled = scaleType > 0)
+            }
+            Spacer(Modifier.height(8.dp))
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 for (r in 0 until 12) LabelButton(Theory.NAMES[r], r == scaleRoot, Zk.accent, w = 40.dp, h = 32.dp) { vm.setScale(r, scaleType) }
             }

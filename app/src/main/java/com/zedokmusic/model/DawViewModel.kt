@@ -95,6 +95,28 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         val nr = scaleRoot; val nt = scaleType
         if (or != nr || ot != nt) record("Change scale", undo = { scaleRoot = or; scaleType = ot }, redo = { scaleRoot = nr; scaleType = nt })
     }
+    /**
+     * When on (and the scale is not "none"), notes played live on the MIDI keyboard or the on-screen keyboard land on the nearest note of the project scale (a tie goes to the lower one).
+     * Only those two: notes drawn or previewed in the piano roll, the rack and the drum pads are never moved. Saved with the project.
+     */
+    var scaleSnap by mutableStateOf(false); private set
+    fun changeScaleSnap(on: Boolean) {
+        val o = scaleSnap; if (o == on) return
+        scaleSnap = on; dirty = true
+        record("Snap live notes to scale", undo = { scaleSnap = o; dirty = true }, redo = { scaleSnap = on; dirty = true })
+    }
+    /** The pitch a live key should sound: [pitch] itself, or the nearest note of the project scale when [scaleSnap] is on. */
+    fun snapPitch(pitch: Int): Int {
+        return if (scaleSnap) Theory.nearestInScale(pitch, scaleRoot, scaleType) else pitch
+    }
+    /** Which pitch a key pressed on the keyboard is sounding, so that its release (even after the option or the scale changed) stops the same note: track id * 128 + key -> pitch. */
+    private val liveKeyMap = HashMap<Int, Int>()
+    /** A key of the MIDI keyboard or the on-screen keyboard: applies the scale snap, then plays (and records) it. */
+    fun playKey(t: TrackM, on: Boolean, key: Int, velocity: Int = 105) {
+        val id = t.id * 128 + key.coerceIn(0, 127)
+        if (on) { val p = snapPitch(key); liveKeyMap[id] = p; keyEvent(t, true, p, velocity) }
+        else { val p = liveKeyMap.remove(id) ?: snapPitch(key); keyEvent(t, false, p, 0) }
+    }
     var loop by mutableStateOf(false); private set
     /** The timelines scroll along with the play cursor. */
     var followPlayhead: Boolean get() = AppSettings.follow.on; set(v) { AppSettings.follow.set(v) }
@@ -124,7 +146,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         val only = AppSettings.midiChannel.value
         if (only > 0 && cmd < 0xF0 && (status and 0x0F) != only - 1) return  // channel filter
         val t = selected?.takeIf { it.kind == TrackKind.Instrument } ?: tracks.firstOrNull { it.kind == TrackKind.Instrument } ?: return
-        if (cmd == 0x90 && d2 > 0) keyEvent(t, true, d1, d2) else if (cmd == 0x80 || cmd == 0x90) keyEvent(t, false, d1, 0)
+        if (cmd == 0x90 && d2 > 0) playKey(t, true, d1, d2) else if (cmd == 0x80 || cmd == 0x90) playKey(t, false, d1, 0)
     }
     /** Single entry point for notes played live (MIDI keyboard or on-screen keys): sounds the plugin and, when recording, captures the note. */
     /** Notes held right now by a finger, a MIDI keyboard or a preview: track id * 128 + pitch -> how many. The keyboards light these keys. */
@@ -1431,7 +1453,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Writes the project to [f]; [mapPath] rewrites sample paths (used when the project moves to another folder). */
     private fun write(f: File, mapPath: (String) -> String = { it }) {
-        val root = JSONObject().put("version", ProjectFormat.CURRENT).put("bpm", bpm.toDouble()).put("master", masterGain.toDouble()).put("masterStereo", masterStereo.toDouble()).put("loopBars", loopBars).put("loop", loop).put("autoCrossfade", autoCrossfade).put("scale", JSONObject().put("root", scaleRoot).put("type", scaleType))
+        val root = JSONObject().put("version", ProjectFormat.CURRENT).put("bpm", bpm.toDouble()).put("master", masterGain.toDouble()).put("masterStereo", masterStereo.toDouble()).put("loopBars", loopBars).put("loop", loop).also { o -> if (scaleSnap) o.put("scaleSnap", true) }.put("autoCrossfade", autoCrossfade).put("scale", JSONObject().put("root", scaleRoot).put("type", scaleType))
             .put("view", JSONObject().put("ppb", ppb.toDouble()).put("ax", arrangeX).put("ay", arrangeY).put("rx", rollX).put("ry", rollY))
         val arr = JSONArray()
         for (t in tracks) arr.put(JSONObject().put("name", t.name).put("kind", t.kind.name).put("gain", t.gain.toDouble()).put("pan", t.pan.toDouble()).put("stereo", t.stereo.toDouble())
@@ -1514,7 +1536,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         pluginTarget = null; panelExpanded = false
         editorSlots.clear()
         loop = false; ppbValue = 44f; arrangeX = 0; arrangeY = 0; rollX = 0; rollY = -1; viewRevision++
-        tempoChanges.clear(); markers.clear(); sigChanges.clear(); bpm = DEFAULT_BPM; rebuildTempo(false); scaleRoot = 0; scaleType = 2; loopBars = 4; masterGain = 1f; e.setMasterGain(1f); masterStereo = 0f; e.setMasterWidth(1f); applyLoop()
+        tempoChanges.clear(); markers.clear(); sigChanges.clear(); bpm = DEFAULT_BPM; rebuildTempo(false); scaleRoot = 0; scaleType = 2; scaleSnap = false; loopBars = 4; masterGain = 1f; e.setMasterGain(1f); masterStereo = 0f; e.setMasterWidth(1f); applyLoop()
         pendingLanes.clear(); pendingParams.clear(); pendingStates.clear()
         e.seek(0); playhead = 0f; selected = null; laneSelected = null; dirty = false
     }
@@ -1822,7 +1844,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val root = try { ProjectFormat.migrate(JSONObject(f.readText())) } catch (ex: ProjectFormat.TooNew) { formatLocked = true; message = ex.message; dirty = false; return }
             bpm = root.optDouble("bpm", 120.0).toFloat(); loadTempo(root); masterGain = root.optDouble("master", 1.0).toFloat(); e.setMasterGain(masterGain); masterStereo = root.optDouble("masterStereo", 0.0).toFloat(); e.setMasterWidth(widthOf(masterStereo))
-            loopBars = root.optInt("loopBars", 4); loop = root.optBoolean("loop", false); applyLoop()
+            loopBars = root.optInt("loopBars", 4); loop = root.optBoolean("loop", false); applyLoop(); scaleSnap = root.optBoolean("scaleSnap", false)
             root.optJSONObject("scale").let { sc -> scaleRoot = sc?.optInt("root", 0)?.coerceIn(0, 11) ?: 0; scaleType = sc?.optInt("type", 0)?.coerceIn(0, Theory.SCALES.size - 1) ?: 0 }
             root.optJSONObject("view")?.let { v ->
                 ppbValue = v.optDouble("ppb", 44.0).toFloat().coerceIn(ZOOM_MIN, ZOOM_MAX)
