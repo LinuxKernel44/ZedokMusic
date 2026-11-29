@@ -477,6 +477,25 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         val beats = ArrayList<Float>(); for (c in list) { var b = (Math.floor((c.start / step).toDouble()).toFloat() + 1f) * step; val end = c.start + clipBeats(c); while (b < end && beats.size < 2000) { beats.add(b); b += step } }
         return splitClips(list, beats.distinct(), "Split on grid")
     }
+    /** Cuts [c] at the given moments, in seconds from the start of its FILE (what [AudioFx.onsets] returns); the ones outside the played part are ignored. */
+    fun sliceAtFileSeconds(c: ClipM, seconds: List<Double>): List<ClipM> {
+        val s0 = fr(c.start)
+        val beats = seconds.mapNotNull { sec -> val rel = sec * 48000.0 - c.offsetFrames; if (rel > 64 && rel < c.lengthFrames - 64) tm.beat(s0 + rel).toFloat() else null }
+        return splitClips(listOf(c), beats, "Slice by transients")
+    }
+    /**
+     * Puts the transient slices of a clip's file on the keys of a new Zedok Sampler track: the sample is the clip's file, the cuts are [seconds] from its start
+     * (what [AudioFx.onsets] finds), slice 1 plays from the Root Note, slice 2 from the next key, and so on. Returns the track, or null.
+     */
+    fun sendSlicesToSampler(c: ClipM, seconds: List<Double>, fileSeconds: Double): TrackM? {
+        if (seconds.isEmpty() || fileSeconds <= 0.0) return null
+        val info = nativePlugins().firstOrNull { it.path == PluginHost.NATIVE_PREFIX + "sampler" } ?: run { message = "The Zedok Sampler is not available."; return null }
+        addInstrument(info); val t = selected ?: return null
+        setPluginState(t, "sample", c.path)
+        setPluginState(t, "slicepts", seconds.joinToString(",") { "%.6f".format(java.util.Locale.ROOT, it / fileSeconds) })
+        message = "${seconds.size + 1} slices on the keys of ${t.name}, from the Root Note (C4 by default)."
+        return t
+    }
     fun splitAtMarkers(list: List<ClipM>): List<ClipM> = splitClips(list, markers.map { it.beat }, "Split at markers")
     private fun pushFade(c: ClipM) { e.setClipFade(c.engineId, (c.fadeInMs * 48f).toLong(), (c.fadeOutMs * 48f).toLong(), c.fadeInShape, c.fadeOutShape); dirty = true }
     fun setAutoCrossfadeOn(on: Boolean) { autoCrossfade = on; e.setAutoCrossfade(on); dirty = true }

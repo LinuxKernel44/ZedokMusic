@@ -361,6 +361,7 @@ private fun ClipBlock(vm: DawViewModel, t: TrackM, c: ClipM, ppb: Float) {
     var menu by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf(false) }
     var envelope by remember { mutableStateOf(false) }
+    var slice by remember { mutableStateOf(false) }
     var selfDrag by remember(c) { mutableStateOf(false) }
     val selected = c in vm.clipSelection
     val lenBeats = vm.clipBeats(c)
@@ -423,11 +424,13 @@ private fun ClipBlock(vm: DawViewModel, t: TrackM, c: ClipM, ppb: Float) {
             DropdownMenuItem(text = { Text("Split at playhead") }, onClick = { menu = false; vm.splitClips(grp(), listOf(vm.playhead), "Split at playhead") })
             DropdownMenuItem(text = { Text("Split every bar") }, onClick = { menu = false; vm.splitOnGrid(grp(), 4f) })
             DropdownMenuItem(text = { Text("Split every beat") }, onClick = { menu = false; vm.splitOnGrid(grp(), 1f) })
+            DropdownMenuItem(text = { Text("Slice by transients…") }, onClick = { menu = false; slice = true })
             DropdownMenuItem(text = { Text("Split at markers") }, onClick = { menu = false; vm.splitAtMarkers(grp()) })
             DropdownMenuItem(text = { Text("Remove clip") }, onClick = { menu = false; vm.removeClip(t, c) })
         }
     }
     if (edit) ClipEditDialog(vm, t, c) { edit = false }
+    if (slice) SliceDialog(vm, t, c) { slice = false }
     if (envelope) EnvelopeDialog(vm, t, c) { envelope = false }
 }
 

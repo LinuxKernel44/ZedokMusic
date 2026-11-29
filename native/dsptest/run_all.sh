@@ -11,4 +11,5 @@ g++ -std=c++17 -O2 t_spectrum.cpp -o /tmp/zspec && /tmp/zspec
 ST=../../app/src/main/cpp/third_party/soundtouch
 g++ -std=c++17 -O2 -I$ST/include -I$ST/source t_stretch.cpp ../../app/src/main/cpp/stretch.cpp $ST/source/*.cpp -o /tmp/zstretch && /tmp/zstretch
 ./run_engine.sh
+python3 t_slicepts.py
 ../presets/build.sh

@@ -7,6 +7,7 @@ import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -183,6 +184,37 @@ object AudioFx {
         }
         if (abs(g - 1f) > 1e-5f) for (c in out) for (i in c.indices) c[i] *= g
         return Pcm(src.rate, out)
+    }
+
+    /**
+     * Transient (onset) detection: frame indices in [src] where a new sound starts. [sensitivity] 0..1: higher finds softer hits.
+     * Method: energy of the pre-emphasised signal in 512-frame windows every 128 frames, in dB; an onset is a rise of the energy over the window 512 frames earlier that exceeds a threshold (12 dB at sensitivity 0, 3 dB at 1), is a local peak, and is at least 40 ms after the last one.
+     * Each onset is then moved back to where the attack really begins (first sample above a quarter of the attack's peak), minus a few samples so the attack is kept whole.
+     */
+    fun onsets(src: Pcm, sensitivity: Float): IntArray {
+        val n = src.frames; if (n < 2048) return IntArray(0)
+        val mono = FloatArray(n) { i -> var s = 0f; for (c in 0 until src.channels) s += src.data[c][i]; s / src.channels }
+        val y = FloatArray(n); for (i in 1 until n) y[i] = mono[i] - 0.95f * mono[i - 1]
+        val win = 512; val hop = 128; val nf = (n - win) / hop + 1; if (nf < 8) return IntArray(0)
+        val e = FloatArray(nf) { k -> var s = 0.0; val b = k * hop; for (i in b until b + win) s += y[i].toDouble() * y[i]; (10.0 * log10(s / win + 1e-12)).toFloat() }
+        val thr = 12f - 9f * sensitivity.coerceIn(0f, 1f); val floorDb = -62f
+        val minGap = (0.040 * src.rate / hop).toInt().coerceAtLeast(1)
+        // flux: against the window one full length earlier, so a rise that builds up over a few windows still counts
+        val flux = FloatArray(nf) { k -> if (k < 4) 0f else e[k] - e[k - 4] }
+        val out = ArrayList<Int>(); var last = -minGap * 2
+        for (k in 4 until nf) {
+            if (flux[k] < thr || e[k] < floorDb) continue
+            var peak = true; for (j in max(4, k - 4)..min(nf - 1, k + 4)) if (flux[j] > flux[k] || (flux[j] == flux[k] && j < k)) { peak = false; break }
+            if (!peak || k - last < minGap) continue
+            // the window that first shows the rise starts before the attack: search the attack inside it and the next one
+            val a = max(1, (k - 5) * hop); val b = min(n - 1, k * hop + win)
+            var pk = 0f; for (i in a until b) pk = max(pk, abs(y[i]))
+            var at = a; for (i in a until b) if (abs(y[i]) >= 0.25f * pk) { at = i; break }
+            val frame = max(0, at - 48)
+            if (out.isNotEmpty() && frame - out.last() < minGap * hop) continue
+            out.add(frame); last = k
+        }
+        return out.toIntArray()
     }
 
     /** SoundTouch through JNI: duration = frames / [speed], pitch moved by [semis] independently. Null when the native library is not loaded or refuses the input. */

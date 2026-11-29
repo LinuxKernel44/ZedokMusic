@@ -98,6 +98,12 @@ public:
 
     // state: "sample" = path of the WAV file
     bool setState(const std::string& key, const std::string& value) override {
+        if (key == "slicepts") {   // custom slice boundaries: comma-separated fractions of the sample, ascending; empty = use the Slices choice (equal parts)
+            std::vector<float> v; size_t i = 0;
+            while (i < value.size() && v.size() < 63) { size_t j = value.find(',', i); if (j == std::string::npos) j = value.size(); const float f = (float)atof(value.substr(i, j - i).c_str()); if (f > 0.f && f < 1.f && (v.empty() || f > v.back() + 1e-6f)) v.push_back(f); i = j + 1; }
+            keepPts_[keepPtsW_++ % 3] = std::atomic_load(&pts_);
+            std::atomic_store(&pts_, std::shared_ptr<const std::vector<float>>(std::make_shared<const std::vector<float>>(std::move(v)))); ptsText_ = value; return true;
+        }
         if (key != "sample") return false;
         if (value.empty()) { samplePath_.clear(); std::atomic_store(&buf_, std::shared_ptr<const SampBuf>()); return true; }
         std::vector<float> st; int rate = 0;
@@ -109,8 +115,8 @@ public:
         std::atomic_store(&buf_, std::shared_ptr<const SampBuf>(b)); samplePath_ = value;
         return true;
     }
-    std::string getState(const std::string& key) const override { return key == "sample" ? samplePath_ : ""; }
-    std::vector<std::string> stateKeys() const override { return {"sample"}; }
+    std::string getState(const std::string& key) const override { return key == "sample" ? samplePath_ : key == "slicepts" ? ptsText_ : ""; }
+    std::vector<std::string> stateKeys() const override { return {"sample", "slicepts"}; }
 
     int telemetry(int what, float* out, int cap) override {
         if (what == 0) { auto b = std::atomic_load(&buf_); if (!b || cap < 256) return 0; for (int i = 0; i < 256; i++) out[i] = b->overview[i]; return 256; }
@@ -125,6 +131,8 @@ public:
         std::fill(mixL_.begin(), mixL_.begin() + n, 0.f); std::fill(mixR_.begin(), mixR_.begin() + n, 0.f);
         tempo_ = c.tempo > 20.0 ? c.tempo : 120.0;
         cur_ = std::atomic_load(&buf_);
+        curPts_ = std::atomic_load(&pts_);
+        if (curPts_ && !curPts_->empty()) P_.slices = (int)curPts_->size() + 1;   // custom slices override the Slices choice
         int pos = 0, ei = 0;
         while (pos < n) {
             while (ei < c.nEvents && (int)c.events[ei].offset <= pos) handleEvent(c.events[ei++]);
@@ -200,6 +208,7 @@ private:
     std::vector<int> monoStack_; float lastNote_ = -1.f; uint64_t age_ = 0; float freeLfo_ = 0.f; Rng rng_{4242u};
     std::vector<float> mixL_, mixR_; double tempo_ = 120.0;
     std::shared_ptr<const SampBuf> buf_, cur_, keep_[3]; int keepW_ = 0; std::string samplePath_;
+    std::shared_ptr<const std::vector<float>> pts_, curPts_, keepPts_[3]; int keepPtsW_ = 0; std::string ptsText_;
     float heads_[32] = {}; int nHead_ = 0;
 
     static inline float sinT(float ph) { return std::sin(kTwoPi * ph); }
@@ -292,7 +301,9 @@ private:
         const float dtb = len / (float)sr_;
         // region (virtual coordinates run along the playing direction: 0 .. L)
         double S = (double)p.start * b->n, E = (double)p.end * b->n; if (S > E) std::swap(S, E); if (E - S < 16.0) E = std::min((double)b->n, S + 16.0); if (E - S < 16.0) S = std::max(0.0, E - 16.0);
-        if (p.slices > 0 && v.slice >= 0) { const double w = (E - S) / p.slices; S += w * v.slice; E = S + w; }
+        if (p.slices > 0 && v.slice >= 0) {
+            if (curPts_ && !curPts_->empty() && v.slice <= (int)curPts_->size()) { const auto& q = *curPts_; const double a = v.slice == 0 ? 0.0 : q[v.slice - 1], z = v.slice == (int)q.size() ? 1.0 : q[v.slice]; const double W = E - S; S += W * a; E = S + W * (z - a); }
+            else { const double w = (E - S) / p.slices; S += w * v.slice; E = S + w; } }
         const double L = E - S;
         double ls = clampf(p.loopStart, 0.f, 1.f) * L, le = clampf(p.loopEnd, 0.f, 1.f) * L; if (le - ls < 16.0) { ls = 0.0; le = L; }
         const int loopMode = p.slices > 0 ? 0 : p.loopMode;

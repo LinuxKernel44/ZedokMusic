@@ -53,6 +53,27 @@ class AudioFxTest {
         val tail = o.data[0].takeLast(o.frames / 10).maxOf { abs(it) }
         assertTrue("tail is silent ($tail)", tail > 0.1f)
     }
+    private fun clicks(times: List<Double>, amp: Double = 0.8, rate: Int = 48000, secs: Double = 3.0): Pcm {
+        val x = FloatArray((rate * secs).toInt()); val rnd = java.util.Random(1)
+        for (t in times) { val s = (t * rate).toInt(); for (i in 0 until 6000) if (s + i < x.size) x[s + i] += (amp * Math.exp(-i / 900.0) * (rnd.nextDouble() * 2 - 1)).toFloat() }
+        return Pcm(rate, arrayOf(x))
+    }
+    @Test fun onsetsFindEachHitWithinAFewMilliseconds() {
+        val times = listOf(0.30, 0.80, 1.25, 1.50, 2.20)
+        val o = AudioFx.onsets(clicks(times), 0.5f)
+        assertEquals(times.size, o.size)
+        for (i in times.indices) assertTrue("hit $i at ${o[i] / 48000.0} s", Math.abs(o[i] / 48000.0 - times[i]) < 0.006 && o[i] / 48000.0 <= times[i] + 0.0005)
+    }
+    @Test fun onsetsIgnoreSilenceAndAConstantTone() {
+        assertEquals(0, AudioFx.onsets(Pcm(48000, arrayOf(FloatArray(96000))), 1f).size)
+        assertEquals(0, AudioFx.onsets(sine(440.0, 2.0), 1f).size)
+    }
+    @Test fun higherSensitivityFindsSofterHits() {
+        val p = clicks(listOf(0.5, 1.0, 1.5), 0.8); val soft = clicks(listOf(0.75, 1.25), 0.06); val rnd = java.util.Random(2)   // soft hits (+7 dB) over a constant noise bed
+        for (i in p.data[0].indices) p.data[0][i] += soft.data[0][i] + (0.03 * (rnd.nextDouble() * 2 - 1)).toFloat()
+        val low = AudioFx.onsets(p, 0.0f).size; val high = AudioFx.onsets(p, 1.0f).size
+        assertTrue("low $low high $high", low == 3 && high == 5)
+    }
     @Test fun pitchDetection() {
         for (f in doubleArrayOf(110.0, 261.63, 440.0, 880.0)) {
             val hz = AudioFx.detectPitchHz(sine(f, 1.0))
