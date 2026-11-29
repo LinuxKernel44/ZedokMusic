@@ -363,6 +363,7 @@ private fun ClipBlock(vm: DawViewModel, t: TrackM, c: ClipM, ppb: Float) {
     var envelope by remember { mutableStateOf(false) }
     var slice by remember { mutableStateOf(false) }
     var editAudio by remember { mutableStateOf(false) }
+    var pitchEdit by remember { mutableStateOf(false) }
     var selfDrag by remember(c) { mutableStateOf(false) }
     val selected = c in vm.clipSelection
     val lenBeats = vm.clipBeats(c)
@@ -421,6 +422,7 @@ private fun ClipBlock(vm: DawViewModel, t: TrackM, c: ClipM, ppb: Float) {
             Text(java.io.File(c.src).name + if (c.edited) "\n" + clipSummary(c) else "", color = Zk.dim, fontSize = 12.sp, modifier = Modifier.widthIn(max = 260.dp).padding(horizontal = 16.dp, vertical = 8.dp))
             DropdownMenuItem(text = { Text("Edit clip…") }, onClick = { menu = false; edit = true })
             DropdownMenuItem(text = { Text("Edit audio…") }, onClick = { menu = false; editAudio = true })
+            DropdownMenuItem(text = { Text("Pitch correction…") }, onClick = { menu = false; pitchEdit = true })
             DropdownMenuItem(text = { Text("Volume envelope…") }, onClick = { menu = false; envelope = true })
             val grp = { vm.liveSelection().let { if (c in it) it else listOf(c) } }
             DropdownMenuItem(text = { Text("Split at playhead") }, onClick = { menu = false; vm.splitClips(grp(), listOf(vm.playhead), "Split at playhead") })
@@ -432,6 +434,7 @@ private fun ClipBlock(vm: DawViewModel, t: TrackM, c: ClipM, ppb: Float) {
         }
     }
     if (edit) ClipEditDialog(vm, t, c) { edit = false }
+    if (pitchEdit) PitchEditor(vm, t, c) { pitchEdit = false }
     if (editAudio) AudioEditor(vm, t, c) { editAudio = false }
     if (slice) SliceDialog(vm, t, c) { slice = false }
     if (envelope) EnvelopeDialog(vm, t, c) { envelope = false }

@@ -4,6 +4,7 @@
 #include "extract.h"
 #include "recorder.h"
 #include "stretch.h"
+#include "../../../../native/dsp/pitch.h"
 using namespace zedok;
 static Engine& eng() { static Engine e; return e; }
 #define J(ret, name, ...) extern "C" JNIEXPORT ret JNICALL Java_com_zedokmusic_engine_NativeEngine_##name(JNIEnv* env, jobject, ##__VA_ARGS__)
@@ -51,6 +52,26 @@ J(jfloatArray, stretch, jfloatArray in, jint channels, jint rate, jdouble tempo,
     std::vector<float> src(n); env->GetFloatArrayRegion(in, 0, n, src.data());
     std::vector<float> out = zedok::stretch(src.data(), frames, channels, rate, tempo, semis, profile);
     jfloatArray a = env->NewFloatArray((jsize)out.size()); if (a) env->SetFloatArrayRegion(a, 0, (jsize)out.size(), out.data()); return a;
+}
+// Pitch tracking (YIN) of mono audio: returns [hop, f0 of frame 0, f0 of frame 1, ...] (Hz, 0 = unvoiced); null on failure.
+J(jfloatArray, pitchTrack, jfloatArray mono, jint rate) {
+    if (!mono || rate < 8000) return nullptr;
+    const jsize n = env->GetArrayLength(mono); std::vector<float> x(n); env->GetFloatArrayRegion(mono, 0, n, x.data());
+    zdsp::PitchTrack tr = zdsp::yinTrack(x.data(), n, rate);
+    std::vector<float> out(tr.f0.size() + 1); out[0] = (float)tr.hop; std::copy(tr.f0.begin(), tr.f0.end(), out.begin() + 1);
+    jfloatArray a = env->NewFloatArray((jsize)out.size()); if (a) env->SetFloatArrayRegion(a, 0, (jsize)out.size(), out.data()); return a;
+}
+// PSOLA pitch change of interleaved audio (1 or 2 channels): f0 = the array pitchTrack returned, ratio = one factor per analysis point (target f0 / original f0). Returns interleaved audio of the same length.
+J(jfloatArray, psola, jfloatArray inter, jint channels, jint rate, jfloatArray f0, jfloatArray ratio) {
+    if (!inter || !f0 || channels < 1 || channels > 2) return nullptr;
+    const jsize n = env->GetArrayLength(inter) / channels, nf = env->GetArrayLength(f0), nr = ratio ? env->GetArrayLength(ratio) : 0; if (nf < 2) return nullptr;
+    std::vector<float> src((size_t)n * channels), tf(nf), rt(nr); env->GetFloatArrayRegion(inter, 0, n * channels, src.data()); env->GetFloatArrayRegion(f0, 0, nf, tf.data()); if (nr) env->GetFloatArrayRegion(ratio, 0, nr, rt.data());
+    zdsp::PitchTrack tr; tr.hop = (int)tf[0]; tr.f0.assign(tf.begin() + 1, tf.end());
+    std::vector<std::vector<float>> ch(channels, std::vector<float>(n)); for (int c = 0; c < channels; c++) for (int i = 0; i < n; i++) ch[c][i] = src[(size_t)i * channels + c];
+    std::vector<const float*> in; for (auto& v : ch) in.push_back(v.data());
+    auto out = zdsp::psola(in, n, rate, tr, rt);
+    std::vector<float> res((size_t)n * channels); for (int c = 0; c < channels; c++) for (int i = 0; i < n; i++) res[(size_t)i * channels + c] = out[c][i];
+    jfloatArray a = env->NewFloatArray((jsize)res.size()); if (a) env->SetFloatArrayRegion(a, 0, (jsize)res.size(), res.data()); return a;
 }
 // Test helper: generates a sine clip (stereo) of `seconds` at `freq` Hz.
 J(jint, addToneClip, jint track, jlong start, jdouble seconds, jdouble freq, jdouble amp) {

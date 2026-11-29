@@ -52,6 +52,8 @@ object NativeEngine {
     /** [momentary, short-term, integrated LUFS, range LU, true peak dB, sample peak dB, correlation]; -200 = no value yet. */
     external fun loudness(): FloatArray
     external fun spectrum(bands: Int): FloatArray
+    external fun pitchTrack(mono: FloatArray, rate: Int): FloatArray?
+    external fun psola(interleaved: FloatArray, channels: Int, rate: Int, f0: FloatArray, ratio: FloatArray): FloatArray?
     external fun stretch(interleaved: FloatArray, channels: Int, rate: Int, tempo: Double, semitones: Double, profile: Int): FloatArray?
     external fun resetLoudness()
     external fun addBus(): Int
