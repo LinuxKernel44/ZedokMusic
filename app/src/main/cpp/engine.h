@@ -72,7 +72,7 @@ struct AutoLane {
     // a link lane: the parameter is a function of another parameter (track linkSrcTrack, parameter linkSrcParam), which may itself be automated: input range -> optional inversion -> curve (x^gamma) -> output range
     bool link = false; int linkSrcTrack = 0, linkSrcParam = 0; float linkInLo = 0.f, linkInHi = 1.f, linkOutLo = 0.f, linkOutHi = 1.f, linkGamma = 1.f; bool linkInv = false;
     std::shared_ptr<PluginBridge> linkBridge; const std::vector<AutoLane>* linkLanes = nullptr;   // the source track's plugin and lanes inside the same Project (set by Engine::planLinks)
-    mutable float env = 0.f; mutable int64_t envPos = -1;   // the follower's state (the audio thread moves it; a lane that is rebuilt starts from the copy)
+    mutable float env = 0.f; mutable int64_t envPos = -1; mutable uint64_t envBlock = ~0ull;   // the follower's state (the audio thread moves it; a lane that is rebuilt starts from the copy)
     double bpm0 = 120.0; std::vector<int64_t> tmFrames; std::vector<double> tmBpm;   // the tempo map the LFO follows (copied by Engine::planLfo whenever the project changes)
 };  // shape of the segment starting at each point: 0 linear, 1 step, 2 smooth
 constexpr int kMaxLanes = 32;

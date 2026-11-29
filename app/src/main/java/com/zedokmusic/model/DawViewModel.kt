@@ -1084,9 +1084,17 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         record("Delete automation lane", undo = { t.lanes.add(at.coerceAtMost(t.lanes.size), l); syncLanes(t); dirty = true },
             redo = { t.lanes.remove(l); if (laneSelected == l) laneSelected = null; syncLanes(t); dirty = true })
     }
+    /** A parameter has one controller: points, LFO, peak or link. Refuses (with a message) when it already has another one or points the user drew (a single point is the empty lane just created). */
+    private fun canTakeController(t: TrackM, index: Int): Boolean {
+        val l = t.lanes.firstOrNull { it.paramIndex == index } ?: return true
+        if (l.lfo != null || l.peak != null || l.link != null) { message = "That parameter already has a controller: delete it first."; return false }
+        if (l.points.size > 1) { message = "That parameter has drawn automation: delete the lane first."; return false }
+        return true
+    }
     /** Makes the lane for parameter [index] an LFO (creating it if needed); one undo step. */
     fun addLfoLane(t: TrackM, index: Int): AutoLane? {
-        if (t.lanes.any { it.paramIndex == index && (it.lfo != null || it.peak != null || it.link != null) }) { message = "That parameter already has a controller: delete it first."; return null }
+        t.lanes.firstOrNull { it.paramIndex == index && it.lfo != null }?.let { return it }   // already an LFO: just select it
+        if (!canTakeController(t, index)) return null
         val l = addLane(t, index) ?: return null
         val base = e.paramValue(t.id, index).coerceIn(0f, 1f)
         setLaneLfo(t, l, LfoSpec(0, 1f, 0.25f, base.coerceIn(0.25f, 0.75f), 0f)); return l
@@ -1099,7 +1107,8 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     }
     /** A peak controller lane on parameter [index] following [source] (ducking by default); one undo step. */
     fun addPeakLane(t: TrackM, index: Int, source: TrackM): AutoLane? {
-        if (t.lanes.any { it.paramIndex == index && (it.lfo != null || it.peak != null || it.link != null) }) { message = "That parameter already has a controller: delete it first."; return null }
+        t.lanes.firstOrNull { it.paramIndex == index && it.peak != null }?.let { l -> setLanePeak(t, l, PeakSpec(source.id, l.peak!!.attackMs, l.peak!!.releaseMs, l.peak!!.lo, l.peak!!.hi, l.peak!!.invert, l.peak!!.boostDb)); return l }   // already a peak controller: point it at the new source
+        if (!canTakeController(t, index)) return null
         val l = addLane(t, index) ?: return null
         setLanePeak(t, l, PeakSpec(source.id, 5f, 150f, 0f, e.paramValue(t.id, index).coerceIn(0.3f, 1f), true, 12f)); return l
     }
@@ -1112,7 +1121,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     fun addLinkLane(t: TrackM, index: Int, src: TrackM, srcParam: Int): AutoLane? {
         if (src === t && srcParam == index) { message = "A parameter cannot follow itself."; return null }
         val name = loadParams(src).firstOrNull { it.index == srcParam }?.name ?: "#$srcParam"
-        if (t.lanes.any { it.paramIndex == index && (it.lfo != null || it.peak != null || it.link != null) }) { message = "That parameter already has a controller: delete it first."; return null }
+        if (!canTakeController(t, index)) return null
         val l = addLane(t, index) ?: return null
         setLaneLink(t, l, LinkSpec(src.id, srcParam, name)); return l
     }
@@ -1166,7 +1175,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         val pending = pendingParams.remove(t.id)
         if (lanes == null && pending == null) return
         val byName = loadParams(t).associateBy { it.name }
-        lanes?.forEach { ln -> byName[ln.name]?.let { p -> val l = AutoLane(ln.name, p.index); l.points.addAll(ln.points); l.lfo = ln.lfo; ln.peak?.let { q -> tracks.getOrNull(q[0].toInt())?.let { src -> l.peak = PeakSpec(src.id, q[1], q[2], q[3], q[4], q[5] > 0.5f, q[6]) } }; ln.link?.let { x -> tracks.getOrNull(x.getInt(0))?.let { src -> l.link = LinkSpec(src.id, x.getInt(1), x.optString(2), x.getDouble(3).toFloat(), x.getDouble(4).toFloat(), x.getDouble(5).toFloat(), x.getDouble(6).toFloat(), x.optBoolean(7), x.optDouble(8, 1.0).toFloat()) } }; t.lanes.add(l) } }
+        lanes?.forEach { ln -> byName[ln.name]?.let { p -> val l = AutoLane(ln.name, p.index); l.points.addAll(ln.points); l.lfo = ln.lfo; ln.peak?.let { q -> tracks.getOrNull(q[0].toInt())?.let { src -> l.peak = PeakSpec(src.id, q[1], q[2], q[3], q[4], q[5] > 0.5f, q[6]) } }; ln.link?.let { x -> tracks.getOrNull(x.getInt(0))?.let { src -> l.link = LinkSpec(src.id, x.optString(2).let { nm -> loadParams(src).firstOrNull { it.name == nm }?.index } ?: x.getInt(1), x.optString(2), x.getDouble(3).toFloat(), x.getDouble(4).toFloat(), x.getDouble(5).toFloat(), x.getDouble(6).toFloat(), x.optBoolean(7), x.optDouble(8, 1.0).toFloat()) } }; t.lanes.add(l) } }
         if (lanes != null) syncLanes(t)
         if (pending == null) return
         for ((name, v) in pending) byName[name]?.let { e.setParam(t.id, it.index, v); t.paramOverrides[it.index] = v }

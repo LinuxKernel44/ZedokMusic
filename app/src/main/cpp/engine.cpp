@@ -184,16 +184,15 @@ void Engine::planLfo(Project& p) const {
     for (auto& b : p.buses) for (auto& f : b.fx) one(f.lanes);
 }
 void Engine::planLinks(Project& p) const {
-    for (auto& t : p.tracks) {
-        auto one = [&](std::vector<AutoLane>& lanes) {
-            for (auto& l : lanes) if (l.link) {
-                l.linkBridge.reset(); l.linkLanes = nullptr;
-                for (auto& s : p.tracks) if (s.id == l.linkSrcTrack) { l.linkBridge = s.plugin; l.linkLanes = &s.lanes; break; }
-            }
-        };
-        one(t.lanes); for (auto& f : t.fx) one(f.lanes);
-    }
-    for (auto& f : p.masterFx) for (auto& l : f.lanes) if (l.link) { l.linkBridge.reset(); l.linkLanes = nullptr; for (auto& s : p.tracks) if (s.id == l.linkSrcTrack) { l.linkBridge = s.plugin; l.linkLanes = &s.lanes; break; } }
+    auto one = [&](std::vector<AutoLane>& lanes) {
+        for (auto& l : lanes) if (l.link) {
+            l.linkBridge.reset(); l.linkLanes = nullptr;
+            for (auto& s : p.tracks) if (s.id == l.linkSrcTrack) { l.linkBridge = s.plugin; l.linkLanes = &s.lanes; break; }
+        }
+    };
+    for (auto& t : p.tracks) { one(t.lanes); for (auto& f : t.fx) one(f.lanes); }
+    for (auto& f : p.masterFx) one(f.lanes);
+    for (auto& b : p.buses) for (auto& f : b.fx) one(f.lanes);   // like planLfo: every lane vector
 }
 void Engine::setTempoMap(std::vector<int64_t> frames, std::vector<double> bpms) {
     edit([&](Project& p) {
@@ -946,8 +945,9 @@ float Engine::peakValue(const AutoLane& l, int64_t pos) const {
     const int src = l.peakSrc; const float level = (src >= 0 && src < kMaxTracks) ? trackLevel_[src].load(std::memory_order_relaxed) : 0.f;
     const float target = std::min(1.f, level * l.peakBoost);
     double dt = (l.envPos >= 0 && pos > l.envPos) ? (double)(pos - l.envPos) / kProjectRate : 0.003; if (dt > 0.5) dt = 0.003;   // seconds since the last evaluation
-    if (pos != l.envPos) {   // a second look at the same moment (a link reading this lane) does not move the follower again
-        l.envPos = pos;
+    const uint64_t blk = blockCounter_;
+    if (pos != l.envPos || blk != l.envBlock) {   // a second look at the same moment and block (a link reading this lane) does not move the follower again; a stopped transport still does
+        l.envPos = pos; l.envBlock = blk;
         const float ms = target > l.env ? l.peakAtk : l.peakRel;
         const float a = ms <= 0.5f ? 1.f : 1.f - std::exp(-(float)dt / (ms * 0.001f));
         l.env += (target - l.env) * a;
