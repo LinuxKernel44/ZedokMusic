@@ -136,6 +136,17 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         if (playing) { val ph = playhead; for (n in t.notes) if (ph >= n.start && ph < n.start + n.length) out.add(n.pitch) }
         return out
     }
+    /** The key (track id * 128 + pitch) the preset preview is holding right now, -1 when none: it is not "the user playing". */
+    private var previewKey = -1
+    /**
+     * True while [t] is sounding notes that are not the preset preview: the song is playing and has a note at the playhead on this track, or a finger / MIDI keyboard is holding a key on it.
+     * Other tracks (other plugins, or other instances of the same plugin) do not count.
+     */
+    fun isPlayingNotes(t: TrackM): Boolean {
+        for ((k, n) in liveHeld) if (k / 128 == t.id && n - (if (k == previewKey) 1 else 0) > 0) return true
+        if (playing) { val ph = playhead; for (n in t.notes) if (ph >= n.start && ph < n.start + n.length) return true }
+        return false
+    }
     fun keyEvent(t: TrackM, on: Boolean, pitch: Int, velocity: Int) {
         val hk = t.id * 128 + pitch.coerceIn(0, 127)
         if (on) liveHeld[hk] = (liveHeld[hk] ?: 0) + 1 else (liveHeld[hk] ?: 0).let { c -> if (c <= 1) liveHeld.remove(hk) else liveHeld[hk] = c - 1 }
@@ -1644,18 +1655,20 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
             "grain" -> listOf(pitch to 1500L)
             else -> listOf(pitch to 900L)
         }
+        if (isPlayingNotes(t)) return   // this plugin is playing the song or the user's keyboard: the preview would be mixed into it. Other plugins do not matter.
         lastPreviewAt = System.currentTimeMillis()
         presetPreview = viewModelScope.launch {
             kotlinx.coroutines.delay(140)   // the old sound fades out and the new values reach the plugin first
             var held = -1
             try {
                 for ((i, n) in notes.withIndex()) {
-                    held = n.first; liveNote(t, true, n.first)
+                    if (isPlayingNotes(t)) break   // playback or a key started meanwhile: stop previewing
+                    held = n.first; previewKey = t.id * 128 + n.first.coerceIn(0, 127); liveNote(t, true, n.first)
                     kotlinx.coroutines.delay(n.second)
-                    liveNote(t, false, n.first); held = -1
+                    liveNote(t, false, n.first); held = -1; previewKey = -1
                     if (id == "drums" && i < notes.size - 1) kotlinx.coroutines.delay(110)
                 }
-            } finally { if (held >= 0) liveNote(t, false, held) }
+            } finally { if (held >= 0) liveNote(t, false, held); previewKey = -1 }
         }
     }
     /** True when the user changed the current sound: a control differs from what the selected preset (or the defaults) gives, or something was loaded into the plugin (samples, a kit, ...). */
