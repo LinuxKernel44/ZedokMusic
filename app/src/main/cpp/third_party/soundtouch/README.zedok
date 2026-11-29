@@ -1,0 +1,4 @@
+SoundTouch 2.3.3 (https://www.surina.net/soundtouch/, source from https://codeberg.org/soundtouch/soundtouch), unmodified except that only
+the library sources used here are included (no command-line tool); only the CPU detection stub is compiled besides the portable code, the x86 SIMD file is only used by the host-side tests.
+License: GNU LGPL 2.1 (see COPYING.TXT). ZedokMusic links it dynamically as a separate shared library (libsoundtouch.so)
+so that it can be replaced by a modified build.

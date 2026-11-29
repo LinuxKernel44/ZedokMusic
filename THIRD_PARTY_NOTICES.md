@@ -38,6 +38,12 @@ and are **not** distributed with ZedokMusic.
 `app/src/main/cpp/third_party/lame/COPYING`). It is built as a separate shared library (`libmp3lame.so`) that the app links
 dynamically, so it can be replaced by a modified build. The source in this repository is the complete corresponding source.
 
+## SoundTouch 2.3.3 (clip time stretching and pitch shifting)
+
+The SoundTouch library by Olli Parviainen (https://www.surina.net/soundtouch/, source from https://codeberg.org/soundtouch/soundtouch), under the GNU LGPL 2.1
+(full text in `app/src/main/cpp/third_party/soundtouch/COPYING.TXT`). Only the library sources are included, unmodified. It is built as a separate shared
+library (`libsoundtouch.so`) that the app links dynamically, so it can be replaced by a modified build. The source in this repository is the complete corresponding source.
+
 ## Salamander Grand Piano V3 (Zedok Piano sounds)
 
 The piano sounds of Zedok Piano come from the **Salamander Grand Piano V3** (Yamaha C5), recorded and edited by **Alexander Holm**

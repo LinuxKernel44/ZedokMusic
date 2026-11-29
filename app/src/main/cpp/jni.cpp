@@ -3,6 +3,7 @@
 #include "engine.h"
 #include "extract.h"
 #include "recorder.h"
+#include "stretch.h"
 using namespace zedok;
 static Engine& eng() { static Engine e; return e; }
 #define J(ret, name, ...) extern "C" JNIEXPORT ret JNICALL Java_com_zedokmusic_engine_NativeEngine_##name(JNIEnv* env, jobject, ##__VA_ARGS__)
@@ -36,6 +37,14 @@ J(void, setAutoCrossfade, jboolean on) { eng().setAutoCrossfade(on); }
 J(jboolean, setClipFrozen, jint id, jboolean f) { return eng().setClipFrozen(id, f); }
 J(void, setTrackFrozen, jint id, jboolean f) { eng().setTrackFrozen(id, f); }
 J(jboolean, setClipGain, jint id, jfloat g) { return eng().setClipGain(id, g); }
+// SoundTouch time stretch / pitch shift of interleaved float audio (see stretch.h); null on failure.
+J(jfloatArray, stretch, jfloatArray in, jint channels, jint rate, jdouble tempo, jdouble semis, jint profile) {
+    if (!in || channels < 1 || channels > 2 || tempo < 0.05 || tempo > 20.0) return nullptr;
+    const jsize n = env->GetArrayLength(in); const int frames = n / channels;
+    std::vector<float> src(n); env->GetFloatArrayRegion(in, 0, n, src.data());
+    std::vector<float> out = zedok::stretch(src.data(), frames, channels, rate, tempo, semis, profile);
+    jfloatArray a = env->NewFloatArray((jsize)out.size()); if (a) env->SetFloatArrayRegion(a, 0, (jsize)out.size(), out.data()); return a;
+}
 // Test helper: generates a sine clip (stereo) of `seconds` at `freq` Hz.
 J(jint, addToneClip, jint track, jlong start, jdouble seconds, jdouble freq, jdouble amp) {
     int64_t n = (int64_t)(seconds * kProjectRate);

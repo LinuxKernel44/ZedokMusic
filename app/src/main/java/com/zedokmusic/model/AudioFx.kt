@@ -156,7 +156,10 @@ object AudioFx {
     // ------------------------------------------------------------------ clip processing
     /** Mode of the time / pitch change. */
     const val MODE_RESAMPLE = 0   // speed and pitch change together (like turning a record faster)
-    const val MODE_STRETCH = 1    // time and pitch are independent (WSOLA time stretching)
+    const val MODE_STRETCH = 1    // time and pitch are independent (SoundTouch, general music settings; the built-in WSOLA when the native library is not available, e.g. in unit tests)
+    const val MODE_RHYTHMIC = 2   // SoundTouch with short windows: transients (drums, plucks) stay sharp
+    const val MODE_TONAL = 3      // SoundTouch with long windows: sustained and polyphonic material (pads, chords)
+    const val MODE_VOICE = 4      // SoundTouch tuned for speech and singing
 
     /**
      * Renders [src] with gain, pitch and speed changes. [speed] > 1 plays faster (shorter). [semis] shifts the pitch. In MODE_RESAMPLE the two
@@ -169,6 +172,10 @@ object AudioFx {
             val rate = (speed * pr).toDouble()
             out = Array(src.channels) { resample(src.data[it], rate) }
         } else {
+            soundTouch(src, speed, semis, mode)?.let { st ->
+                if (abs(g - 1f) > 1e-5f) for (c in st) for (i in c.indices) c[i] *= g
+                return Pcm(src.rate, st)
+            }
             // time-stretch by (pr / speed), then resample by pr: duration = N / speed, pitch = x pr
             val stretchOut = pr / speed   // length factor of the stretch (output / input)
             val stretched = wsola(src, stretchOut.toDouble())
@@ -176,6 +183,17 @@ object AudioFx {
         }
         if (abs(g - 1f) > 1e-5f) for (c in out) for (i in c.indices) c[i] *= g
         return Pcm(src.rate, out)
+    }
+
+    /** SoundTouch through JNI: duration = frames / [speed], pitch moved by [semis] independently. Null when the native library is not loaded or refuses the input. */
+    private fun soundTouch(src: Pcm, speed: Float, semis: Float, mode: Int): Array<FloatArray>? {
+        if (src.channels !in 1..2 || src.frames < 64) return null
+        val ch = src.channels; val n = src.frames
+        val inter = FloatArray(n * ch); for (c in 0 until ch) { val d = src.data[c]; for (i in 0 until n) inter[i * ch + c] = d[i] }
+        val profile = when (mode) { MODE_RHYTHMIC -> 1; MODE_TONAL -> 2; MODE_VOICE -> 3; else -> 0 }
+        val out = try { com.zedokmusic.engine.NativeEngine.stretch(inter, ch, src.rate, speed.toDouble(), semis.toDouble(), profile) } catch (_: Throwable) { null } ?: return null
+        val m = out.size / ch
+        return Array(ch) { c -> FloatArray(m) { i -> out[i * ch + c] } }
     }
 
     /** Playback at [rate] x (Hermite interpolation): output length = input / rate. */

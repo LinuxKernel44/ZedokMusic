@@ -49,6 +49,7 @@ object NativeEngine {
     /** [momentary, short-term, integrated LUFS, range LU, true peak dB, sample peak dB, correlation]; -200 = no value yet. */
     external fun loudness(): FloatArray
     external fun spectrum(bands: Int): FloatArray
+    external fun stretch(interleaved: FloatArray, channels: Int, rate: Int, tempo: Double, semitones: Double, profile: Int): FloatArray?
     external fun resetLoudness()
     external fun addBus(): Int
     external fun removeBus(id: Int): Boolean

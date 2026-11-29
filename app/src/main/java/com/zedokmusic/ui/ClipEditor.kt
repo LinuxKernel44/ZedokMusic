@@ -110,10 +110,10 @@ fun ClipEditDialog(vm: DawViewModel, t: TrackM, c: ClipM, group: List<ClipM> = l
             if (srcLen > 0f) Text("Length: %.2f s → %.2f s".format(srcLen, outSec) + if (onBar) " · ends on a bar line (bar ${Math.round(endBeat / 4f) + 1})" else "", color = if (onBar) color else Zk.dim, fontSize = 11.sp)
             Section("Method")
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Chip("Stretch", mode == AudioFx.MODE_STRETCH) { mode = AudioFx.MODE_STRETCH }
+                Chip("Stretch", mode == AudioFx.MODE_STRETCH) { mode = AudioFx.MODE_STRETCH }; Chip("Rhythmic", mode == AudioFx.MODE_RHYTHMIC) { mode = AudioFx.MODE_RHYTHMIC }; Chip("Tonal", mode == AudioFx.MODE_TONAL) { mode = AudioFx.MODE_TONAL }; Chip("Voice", mode == AudioFx.MODE_VOICE) { mode = AudioFx.MODE_VOICE }
                 Chip("Resample", mode == AudioFx.MODE_RESAMPLE) { mode = AudioFx.MODE_RESAMPLE }
             }
-            Text(if (mode == AudioFx.MODE_STRETCH) "Stretch: speed changes the length without changing the pitch, pitch changes the pitch without changing the length." else "Resample: speed and pitch move together, like a record played faster or slower (clean for drums and one-shots).", color = Zk.dim, fontSize = 11.sp)
+            Text(if (mode != AudioFx.MODE_RESAMPLE) "Stretch (SoundTouch): speed changes the length without changing the pitch, pitch changes the pitch without changing the length. Rhythmic keeps drum hits sharp, Tonal suits pads and chords, Voice suits speech and singing." else "Resample: speed and pitch move together, like a record played faster or slower (clean for drums and one-shots).", color = Zk.dim, fontSize = 11.sp)
             if (c.busy) Text("Processing…", color = color, fontSize = 12.sp)
         }
     }, confirmButton = {
@@ -186,7 +186,7 @@ fun SampleEditDialog(vm: DawViewModel, t: TrackM, path: String, onDismiss: () ->
                 Text("%+.1f dB".format(gainDb), color = Zk.text, fontSize = 12.sp, modifier = Modifier.width(64.dp)); Chip("0", false) { gainDb = 0f }
             }
             Section("Method")
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Chip("Stretch", mode == AudioFx.MODE_STRETCH) { mode = AudioFx.MODE_STRETCH }; Chip("Resample", mode == AudioFx.MODE_RESAMPLE) { mode = AudioFx.MODE_RESAMPLE } }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Chip("Stretch", mode == AudioFx.MODE_STRETCH) { mode = AudioFx.MODE_STRETCH }; Chip("Rhythmic", mode == AudioFx.MODE_RHYTHMIC) { mode = AudioFx.MODE_RHYTHMIC }; Chip("Tonal", mode == AudioFx.MODE_TONAL) { mode = AudioFx.MODE_TONAL }; Chip("Voice", mode == AudioFx.MODE_VOICE) { mode = AudioFx.MODE_VOICE }; Chip("Resample", mode == AudioFx.MODE_RESAMPLE) { mode = AudioFx.MODE_RESAMPLE } }
             if (busy) Text("Processing…", color = color, fontSize = 12.sp)
         }
     }, confirmButton = {
