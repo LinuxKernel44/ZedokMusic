@@ -198,16 +198,18 @@ J(jintArray, guiState, jint track) {  // [state, width, height, x, y]
     int w, h, x, y; int st = eng().guiState(track, &w, &h, &x, &y); jint v[5] = {st, w, h, x, y};
     jintArray a = env->NewIntArray(5); env->SetIntArrayRegion(a, 0, 5, v); return a;
 }
-// meta = [param, pointCount] per lane; frames/values are the concatenated points.
-J(void, setAutomation, jint track, jlongArray meta, jlongArray frames, jfloatArray values, jbyteArray shapes) {
-    const int nm = env->GetArrayLength(meta) / 2;
-    std::vector<jlong> m(nm * 2), f(env->GetArrayLength(frames)); std::vector<jfloat> v(env->GetArrayLength(values)); std::vector<jbyte> sh(env->GetArrayLength(shapes));
-    env->GetLongArrayRegion(meta, 0, nm * 2, m.data()); env->GetLongArrayRegion(frames, 0, (jsize)f.size(), f.data()); env->GetFloatArrayRegion(values, 0, (jsize)v.size(), v.data()); env->GetByteArrayRegion(shapes, 0, (jsize)sh.size(), sh.data());
+// meta = [param, pointCount, kind] per lane (kind 1 = LFO lane); frames/values are the concatenated points; lfo = [shape, cyclesPerBeat, depth, centre, phase] per lane (read for LFO lanes only).
+J(void, setAutomation, jint track, jlongArray meta, jlongArray frames, jfloatArray values, jbyteArray shapes, jfloatArray lfo) {
+    const int nm = env->GetArrayLength(meta) / 3;
+    std::vector<jlong> m(nm * 3), f(env->GetArrayLength(frames)); std::vector<jfloat> v(env->GetArrayLength(values)), lf(env->GetArrayLength(lfo)); std::vector<jbyte> sh(env->GetArrayLength(shapes));
+    env->GetLongArrayRegion(meta, 0, nm * 3, m.data()); env->GetLongArrayRegion(frames, 0, (jsize)f.size(), f.data()); env->GetFloatArrayRegion(values, 0, (jsize)v.size(), v.data()); env->GetByteArrayRegion(shapes, 0, (jsize)sh.size(), sh.data()); env->GetFloatArrayRegion(lfo, 0, (jsize)lf.size(), lf.data());
     std::vector<AutoLane> lanes; size_t o = 0;
     for (int i = 0; i < nm && i < kMaxLanes; i++) {
-        AutoLane l; l.param = (int)m[i * 2]; const size_t c = (size_t)m[i * 2 + 1];
+        AutoLane l; l.param = (int)m[i * 3]; const size_t c = (size_t)m[i * 3 + 1];
         for (size_t k = 0; k < c && o + k < f.size(); k++) { l.frames.push_back(f[o + k]); l.values.push_back(v[o + k]); l.shapes.push_back(o + k < sh.size() ? (uint8_t)sh[o + k] : 0); }
-        o += c; if (!l.frames.empty()) lanes.push_back(std::move(l));
+        o += c;
+        if (m[i * 3 + 2] == 1 && (size_t)(i * 5 + 4) < lf.size()) { l.lfo = true; l.lfoShape = (uint8_t)std::clamp((int)lf[i * 5], 0, 5); l.lfoCycles = std::clamp(lf[i * 5 + 1], 0.01f, 64.f); l.lfoDepth = std::clamp(lf[i * 5 + 2], 0.f, 1.f); l.lfoCenter = std::clamp(lf[i * 5 + 3], 0.f, 1.f); l.lfoPhase = lf[i * 5 + 4]; lanes.push_back(std::move(l)); }
+        else if (!l.frames.empty()) lanes.push_back(std::move(l));
     }
     eng().setAutomation(track, std::move(lanes));
 }

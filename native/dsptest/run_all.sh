@@ -13,4 +13,5 @@ g++ -std=c++17 -O2 -I$ST/include -I$ST/source t_stretch.cpp ../../app/src/main/c
 ./run_engine.sh
 python3 t_slicepts.py
 g++ -std=c++17 -O2 t_pitch.cpp -o /tmp/zpitch && /tmp/zpitch
+g++ -std=c++17 -O2 t_lfo.cpp -o /tmp/zlfo && /tmp/zlfo
 ../presets/build.sh

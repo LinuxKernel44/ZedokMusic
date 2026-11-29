@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "../../../../native/dsp/lfo.h"
 #include "flac_enc.h"
 #include "mp3_enc.h"
 #include <android/log.h>
@@ -44,6 +45,7 @@ template <class F> void Engine::edit(F&& f) {
     f(*p);
     planLatency(*p);
     planFades(*p);
+    planLfo(*p);
     publish(std::move(p));
 }
 void Engine::releaseRetired() {
@@ -172,6 +174,14 @@ void Engine::setLoop(bool on, int64_t s, int64_t e) {
     edit([&](Project& p) { p.loop = on && e > s; p.loopStart = s; p.loopEnd = e; });
 }
 
+void Engine::setTempo(double bpm) { tempo_.store(bpm < 20.0 ? 20.0 : bpm > 400.0 ? 400.0 : bpm); edit([](Project&) {}); }   // an edit, so that the LFO lanes pick up the new tempo
+void Engine::planLfo(Project& p) const {
+    const double b0 = tempo_.load(std::memory_order_relaxed);
+    auto one = [&](std::vector<AutoLane>& lanes) { for (auto& l : lanes) if (l.lfo) { l.bpm0 = b0; l.tmFrames = p.tempoFrames; l.tmBpm = p.tempoBpm; } };
+    for (auto& t : p.tracks) { one(t.lanes); for (auto& f : t.fx) one(f.lanes); }
+    for (auto& f : p.masterFx) one(f.lanes);
+    for (auto& b : p.buses) for (auto& f : b.fx) one(f.lanes);
+}
 void Engine::setTempoMap(std::vector<int64_t> frames, std::vector<double> bpms) {
     edit([&](Project& p) {
         if (frames.empty() || bpms.size() != frames.size() + 1) { p.tempoFrames.clear(); p.tempoBpm.clear(); if (!bpms.empty()) tempo_.store(std::clamp(bpms[0], 20.0, 400.0)); return; }
@@ -902,6 +912,7 @@ void Engine::pluginCollect(const Project& p, MixState& ms, int frames, int64_t m
 }
 
 static float laneValueAt(const AutoLane& l, int64_t pos) {
+    if (l.lfo) return zdsp::lfoValue(l.lfoShape, l.lfoCycles, l.lfoDepth, l.lfoCenter, l.lfoPhase, zdsp::ppqAt(pos, l.bpm0, l.tmFrames, l.tmBpm, kProjectRate));
     const size_t n = l.frames.size();
     if (n == 0) return 0.f;
     if (pos <= l.frames[0]) return l.values[0];

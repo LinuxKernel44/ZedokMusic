@@ -30,6 +30,7 @@ fun AutomationView(vm: DawViewModel) {
     }
     val lane = vm.laneSelected?.takeIf { it in t.lanes } ?: t.lanes.firstOrNull()
     var picking by remember { mutableStateOf(false) }
+    var pickLfo by remember { mutableStateOf(false) }
     val short = LocalShort.current
     var sel by remember(lane) { mutableIntStateOf(-1) }  // selected point (its outgoing segment gets the shape buttons)
     Column(Modifier.fillMaxSize().background(Zk.bg)) {
@@ -39,10 +40,11 @@ fun AutomationView(vm: DawViewModel) {
                 Text(lane?.paramName ?: "No automation yet", color = t.color, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!short || vm.recording) Text(if (vm.recording) "Recording: move a knob" else "${t.lanes.size} lane(s) · REC + move a knob to record", color = if (vm.recording) Zk.danger else Zk.dim, fontSize = 11.sp)
             }
-            LabelButton("+ Param", false, w = 78.dp) { picking = true }
+            LabelButton("+ Param", false, w = 78.dp) { pickLfo = false; picking = true }
+            LabelButton("+ LFO", false, w = 64.dp) { pickLfo = true; picking = true }
             if (lane != null) LabelButton("Delete", false, w = 64.dp) { vm.removeLane(t, lane) }
         }
-        if (lane != null) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (short) 2.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (lane != null && lane.lfo == null) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (short) 2.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val cur = lane.points.getOrNull(sel)
             Text(if (cur == null) "Tap a point to choose its curve" else "Curve after the point:", color = Zk.dim, fontSize = 11.sp, modifier = Modifier.weight(1f))
             listOf("Line" to 0, "Step" to 1, "Smooth" to 2).forEach { (label, sh) ->
@@ -53,9 +55,10 @@ fun AutomationView(vm: DawViewModel) {
             t.lanes.take(6).forEach { l -> LabelButton(l.paramName.take(9), l === lane, w = 80.dp) { vm.laneSelected = l } }
         }
         if (lane == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Tap \"+ Param\" to automate a parameter.", color = Zk.dim, fontSize = 13.sp) }
+        else if (lane.lfo != null) LfoEditor(vm, t, lane)
         else LaneEditor(vm, t, lane, sel) { sel = it }
     }
-    if (picking) ParamPicker(vm, t, onPick = { idx -> vm.addLane(t, idx)?.let { vm.laneSelected = it }; picking = false }, onDismiss = { picking = false })
+    if (picking) ParamPicker(vm, t, onPick = { idx -> (if (pickLfo) vm.addLfoLane(t, idx) else vm.addLane(t, idx))?.let { vm.laneSelected = it }; picking = false }, onDismiss = { picking = false })
 }
 
 @Composable
@@ -141,3 +144,42 @@ private fun ParamPicker(vm: DawViewModel, t: TrackM, onPick: (Int) -> Unit, onDi
 }
 
 private fun Modifier.androidClickable(onClick: () -> Unit) = this.then(Modifier.pointerInput(Unit) { detectTapGestures { onClick() } })
+
+/** Editor of an LFO lane: shape, rate in note lengths, depth, centre and phase, with a picture of two cycles. */
+@Composable
+private fun LfoEditor(vm: DawViewModel, t: TrackM, lane: AutoLane) {
+    val sp = lane.lfo ?: return
+    val short = LocalShort.current
+    val shapes = listOf("Sine", "Triangle", "Saw ↑", "Saw ↓", "Square", "Random")
+    val rates = listOf("1/16" to 0.25f, "1/8" to 0.5f, "1/4" to 1f, "1/2" to 2f, "1 bar" to 4f, "2 bars" to 8f, "4 bars" to 16f, "8 bars" to 32f)   // cycles are measured in beats: 1 / (beats per cycle)
+    Column(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(if (short) 3.dp else 6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { shapes.forEachIndexed { i, n -> LabelButton(n, sp.shape == i, w = 70.dp) { vm.setLaneLfo(t, lane, sp.copy(shape = i)) } } }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Rate", color = Zk.dim, fontSize = 11.sp, modifier = Modifier.width(34.dp))
+            rates.forEach { (n, beats) -> LabelButton(n, Math.abs(1f / sp.cycles - beats) < 0.001f, w = 58.dp) { vm.setLaneLfo(t, lane, sp.copy(cycles = 1f / beats)) } }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) { Text("Depth", color = Zk.dim, fontSize = 11.sp, modifier = Modifier.width(50.dp)); Slider(sp.depth, { vm.setLaneLfo(t, lane, sp.copy(depth = it)) }, Modifier.weight(1f)); Text("${(sp.depth * 100).toInt()}%", color = Zk.text, fontSize = 11.sp, modifier = Modifier.width(40.dp))
+            Text("Centre", color = Zk.dim, fontSize = 11.sp, modifier = Modifier.width(50.dp)); Slider(sp.center, { vm.setLaneLfo(t, lane, sp.copy(center = it)) }, Modifier.weight(1f)); Text("${(sp.center * 100).toInt()}%", color = Zk.text, fontSize = 11.sp, modifier = Modifier.width(40.dp))
+            Text("Phase", color = Zk.dim, fontSize = 11.sp, modifier = Modifier.width(44.dp)); Slider(sp.phase, { vm.setLaneLfo(t, lane, sp.copy(phase = it)) }, Modifier.weight(1f)); Text("${(sp.phase * 360).toInt()}°", color = Zk.text, fontSize = 11.sp, modifier = Modifier.width(40.dp)) }
+        Canvas(Modifier.fillMaxWidth().weight(1f).background(Zk.panel)) {
+            val w = size.width; val h = size.height; val path = Path(); val n = 240
+            for (i in 0..n) { val c = 2.0 * i / n + sp.phase; val v = (sp.center + sp.depth * lfoWaveK(sp.shape, c)).coerceIn(0f, 1f); val x = w * i / n; val y = h * (1f - v); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+            drawLine(Zk.line, Offset(0f, h / 2), Offset(w, h / 2), 1f)
+            drawPath(path, t.color, style = Stroke(3f))
+        }
+        Text("A tempo-synced LFO moves ${lane.paramName} by itself while the song plays: ${rates.firstOrNull { Math.abs(1f / sp.cycles - it.second) < 0.001f }?.first ?: "%.2f beats".format(1f / sp.cycles)} per cycle, following tempo changes. Delete removes it.", color = Zk.dim, fontSize = 10.sp)
+    }
+}
+
+/** Same waves as native/dsp/lfo.h (only for drawing). */
+private fun lfoWaveK(shape: Int, cycles: Double): Float {
+    val ph = cycles - Math.floor(cycles)
+    return when (shape) {
+        1 -> (if (ph < 0.25) 4 * ph else if (ph < 0.75) 2 - 4 * ph else 4 * ph - 4).toFloat()
+        2 -> (2 * ph - 1).toFloat()
+        3 -> (1 - 2 * ph).toFloat()
+        4 -> if (ph < 0.5) 1f else -1f
+        5 -> { var h = Math.floor(cycles).toLong() * -7046029254386353131L; h = h xor (h ushr 29); h *= -4658895280553007687L; h = h xor (h ushr 32); ((h and 0xFFFFFF).toDouble() / 8388607.5 - 1.0).toFloat() }
+        else -> Math.sin(2 * Math.PI * ph).toFloat()
+    }
+}

@@ -63,7 +63,12 @@ constexpr int kMaxFx = 10;        // insert effects per track, and on the master
 constexpr int kFxIdBase = 1000;   // effect ids start here, so one id space addresses instruments (track ids) and effects
 
 // Parameter automation: piecewise-linear lane of a plugin parameter, points sorted by frame.
-struct AutoLane { int param = 0; std::vector<int64_t> frames; std::vector<float> values; std::vector<uint8_t> shapes; };  // shape of the segment starting at each point: 0 linear, 1 step, 2 smooth
+struct AutoLane {
+    int param = 0; std::vector<int64_t> frames; std::vector<float> values; std::vector<uint8_t> shapes;
+    // an LFO lane (instead of points): tempo-synced wave, see native/dsp/lfo.h
+    bool lfo = false; uint8_t lfoShape = 0; float lfoCycles = 1.f, lfoDepth = 0.25f, lfoCenter = 0.5f; double lfoPhase = 0.0;
+    double bpm0 = 120.0; std::vector<int64_t> tmFrames; std::vector<double> tmBpm;   // the tempo map the LFO follows (copied by Engine::planLfo whenever the project changes)
+};  // shape of the segment starting at each point: 0 linear, 1 step, 2 smooth
 constexpr int kMaxLanes = 32;
 constexpr int kMaxBuses = 16;     // buses in one project (a bus sums the tracks routed to it, then goes to the master or to another bus)
 constexpr int kMaxBusId = 64;     // bus ids are never reused while the app runs, so this bounds the buses created in one session
@@ -230,7 +235,7 @@ public:
     std::string paramGroup(int id, int index);                // section a built-in plugin's parameter belongs to
     std::string paramTextAt(int id, int index, float norm);   // display text of a value the parameter does not have now (choice labels)
     int pluginTelemetry(int id, int what, float* out, int cap);   // plugin-specific display data
-    void setTempo(double bpm) { tempo_.store(bpm < 20.0 ? 20.0 : bpm > 400.0 ? 400.0 : bpm); }
+    void setTempo(double bpm);
     /** Tempo changes: segment i + 1 starts at frames[i] and runs at bpms[i + 1]; bpms[0] is the tempo from the start (frames.size() + 1 values). Empty frames = constant tempo. */
     void setTempoMap(std::vector<int64_t> frames, std::vector<double> bpms);
     /** The tempo and the position in quarter notes the plugins get at engine frame [pos] (for tests and display). */
@@ -308,6 +313,7 @@ private:
     /** Works out p.busLat, p.latency and the delays of every track output and send (plugin delay compensation). */
     static void planLatency(Project& p);
     static void planFades(Project& p);
+    void planLfo(Project& p) const;
     // Master gain and meter.
     /** Orders p.busOrder so that every bus comes after the buses routed into it. */
     static void planRouting(Project& p);

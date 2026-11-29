@@ -258,6 +258,26 @@ static int fadeChecks() {
     return fails;
 }
 
+// ---- LFO automation lanes through the whole engine (tempo-synced, follows setTempo) ----
+static int lfoChecks() {
+    int fails = 0; auto check = [&](const char* what, bool ok, double v) { printf("lfo engine: %-70s %s (%.3f)\n", what, ok ? "ok" : "FAILED", v); if (!ok) fails++; };
+    auto build = [&](double bpm, Engine& e) {
+        e.setTempo(bpm); int t = e.addTrack(); e.createNativePlugin(t, "hybrid"); notes(e, t, {{45, 0.0, 3.8, 100}});
+        int vol = -1; for (int i = 0; i < e.paramCount(t); i++) { std::string n, u; float d = 0; int st = 0; if (e.paramInfo(t, i, &n, &u, &d, &st) && n == "Volume") vol = i; }
+        AutoLane l; l.param = vol; l.lfo = true; l.lfoShape = 4; l.lfoCycles = 1.f; l.lfoDepth = 0.4f; l.lfoCenter = 0.5f; e.setAutomation(t, {l}); return vol;
+    };
+    auto rmsWin = [&](const std::vector<float>& o, double a, double b) { double sum = 0; size_t n = 0; for (size_t i = (size_t)(a * kProjectRate); i < (size_t)(b * kProjectRate) && 2 * i < o.size(); i++, n++) sum += (double)o[2 * i] * o[2 * i]; return std::sqrt(sum / std::max<size_t>(1, n)); };
+    { auto ep = std::make_unique<Engine>(); const int vol = build(120.0, *ep); check("the hybrid has a Volume parameter", vol >= 0, vol);
+      std::vector<float> o; ep->renderMix(0, 4 * kProjectRate, 0, o);
+      // square wave, 1 cycle per beat at 120 BPM = 0.5 s per cycle: first quarter second high (+3 dB), second quarter second low (-21 dB)
+      const double hi1 = rmsWin(o, 0.10, 0.22), lo1 = rmsWin(o, 0.35, 0.47), hi2 = rmsWin(o, 0.60, 0.72), lo2 = rmsWin(o, 0.85, 0.97);
+      check("120 BPM: high / low alternate every 0.25 s (>= 15 dB apart)", 20 * std::log10(hi1 / lo1) > 15 && 20 * std::log10(hi2 / lo2) > 15 && std::fabs(20 * std::log10(hi1 / hi2)) < 1.5, 20 * std::log10(hi1 / lo1)); }
+    { auto ep = std::make_unique<Engine>(); build(60.0, *ep); std::vector<float> o; ep->renderMix(0, 4 * kProjectRate, 0, o);
+      const double hiA = rmsWin(o, 0.20, 0.45), loA = rmsWin(o, 0.60, 0.95), hiB = rmsWin(o, 1.20, 1.45);
+      check("60 BPM: the same lane runs at half the speed (high until 0.5 s, low until 1 s, high again at 1 s)", 20 * std::log10(hiA / loA) > 15 && std::fabs(20 * std::log10(hiA / hiB)) < 1.5, 20 * std::log10(hiA / loA)); }
+    return fails;
+}
+
 // ---- per-note properties (pan, fine pitch, cutoff, release) through the whole chain: project note -> engine event -> instrument ----
 static void oneNote(Engine& e, const char* plugin, int pitch, double lenSec, int8_t pan, int8_t cutoff, int8_t res, int8_t fine, int8_t release) {
     int t = e.addTrack(); e.createNativePlugin(t, plugin);
@@ -361,6 +381,7 @@ int main(int argc, char** argv) {
     }
     fails += routingChecks();
     fails += fadeChecks();
+    fails += lfoChecks();
     fails += notePropChecks();
     fails += tempoMapChecks();
     if (mode == "--update") { FILE* f = fopen(file.c_str(), "w"); if (!f) return 2; fputs(table.c_str(), f); fclose(f); printf("wrote %s\n", file.c_str()); }

@@ -134,8 +134,14 @@ class TrackM(val id: Int, name: String, val kind: TrackKind, val color: Color, v
 data class AutoPoint(val beat: Float, val value: Float, val shape: Int = 0)
 
 /** Automation of one plugin parameter over the timeline (linear between points). */
+/** A tempo-synced LFO driving a parameter: [shape] 0 sine, 1 triangle, 2 saw up, 3 saw down, 4 square, 5 random (sample and hold); [cycles] cycles per beat (1 = one per quarter note);
+ *  the value is [center] + [depth] x wave, kept in 0..1; [phase] is the starting point in cycles. */
+data class LfoSpec(val shape: Int = 0, val cycles: Float = 1f, val depth: Float = 0.25f, val center: Float = 0.5f, val phase: Float = 0f)
+
 class AutoLane(val paramName: String, var paramIndex: Int) {
     val points = androidx.compose.runtime.mutableStateListOf<AutoPoint>()
+    /** Not null: this lane is an LFO (its points are ignored). */
+    var lfo by androidx.compose.runtime.mutableStateOf<LfoSpec?>(null)
     var lastWrite = -1f  // recording: beat of the last point written in the current pass
 }
 
