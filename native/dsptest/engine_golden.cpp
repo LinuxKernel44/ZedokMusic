@@ -362,6 +362,23 @@ static int formulaChecks() {
     return fails;
 }
 
+// ---- envelope controller: the notes of one track drive a parameter of another ----
+static int envelopeChecks() {
+    int fails = 0; auto check = [&](const char* what, bool ok, double v) { printf("envelope ctl: %-68s %s (%.3f)\n", what, ok ? "ok" : "FAILED", v); if (!ok) fails++; };
+    const auto rmsWin = [&](const std::vector<float>& o, double a, double b) { double sum = 0; size_t n = 0; for (size_t i = (size_t)(a * kProjectRate); i < (size_t)(b * kProjectRate) && 2 * i < o.size(); i++, n++) sum += (double)o[2 * i] * o[2 * i]; return std::sqrt(sum / std::max<size_t>(1, n)); };
+    auto ep = std::make_unique<Engine>(); Engine& e = *ep;
+    int a = e.addTrack(); e.createNativePlugin(a, "hybrid"); e.setTrackMute(a, true); notes(e, a, {{60, 1.0, 1.0, 100}});       // the trigger: a note from 1 s to 2 s (muted: only its notes are used)
+    int b = e.addTrack(); e.createNativePlugin(b, "hybrid"); notes(e, b, {{45, 0.0, 3.8, 100}});
+    int vol = -1; for (int i = 0; i < e.paramCount(b); i++) { std::string n, u; float d = 0; int st = 0; if (e.paramInfo(b, i, &n, &u, &d, &st) && n == "Volume") vol = i; }
+    AutoLane l; l.param = vol; l.envelope = true; l.envSrc = a; l.envP.attack = 0.2f; l.envP.hold = 0.f; l.envP.decay = 0.f; l.envP.sustain = 1.f; l.envP.release = 0.5f; l.envLo = 0.05f; l.envHi = 0.9f; e.setAutomation(b, {l});
+    std::vector<float> o; e.renderMix(0, 4 * kProjectRate, 0, o);
+    const double before = rmsWin(o, 0.3, 0.8), up = rmsWin(o, 1.4, 1.9), rel = rmsWin(o, 2.2, 2.3), after = rmsWin(o, 3.0, 3.6);
+    check("before the note the parameter sits at its low value (quiet)", 20 * std::log10(up / before) > 15, 20 * std::log10(up / before));
+    check("while the note is down it reaches the high value (the sustain)", up > 5 * before, up / before);
+    check("after the note ends it falls back: still above the floor at 0.25 s, back to the floor after 0.5 s", rel > 2 * after && std::fabs(20 * std::log10(after / before)) < 2.0, 20 * std::log10(after / before));
+    return fails;
+}
+
 // ---- per-note properties (pan, fine pitch, cutoff, release) through the whole chain: project note -> engine event -> instrument ----
 static void oneNote(Engine& e, const char* plugin, int pitch, double lenSec, int8_t pan, int8_t cutoff, int8_t res, int8_t fine, int8_t release) {
     int t = e.addTrack(); e.createNativePlugin(t, plugin);
@@ -470,6 +487,7 @@ int main(int argc, char** argv) {
     fails += linkChecks();
     fails += curveEngineChecks();
     fails += formulaChecks();
+    fails += envelopeChecks();
     fails += notePropChecks();
     fails += tempoMapChecks();
     if (mode == "--update") { FILE* f = fopen(file.c_str(), "w"); if (!f) return 2; fputs(table.c_str(), f); fclose(f); printf("wrote %s\n", file.c_str()); }

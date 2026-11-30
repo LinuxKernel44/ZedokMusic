@@ -36,6 +36,8 @@ fun AutomationView(vm: DawViewModel) {
     var pickLfo by remember { mutableStateOf(false) }
     var editClip by remember { mutableStateOf<AutoClipM?>(null) }
     var snapOn by remember { mutableStateOf(true) }
+    var envChoose by remember { mutableStateOf(false) }             // + Envelope, step 1: which track's notes trigger it
+    var envSource by remember { mutableStateOf<TrackM?>(null) }     // step 2: which parameter
     var formulaPick by remember { mutableStateOf(false) }          // + Formula, step 1: which parameter
     var formulaParam by remember { mutableStateOf<Int?>(null) }     // step 2: write the expression
     var pickPeak by remember { mutableStateOf<TrackM?>(null) }   // a source chosen: the next parameter becomes a peak controller
@@ -57,11 +59,12 @@ fun AutomationView(vm: DawViewModel) {
             LabelButton("+ Peak", false, w = 70.dp) { choosingSource = true }
             LabelButton("+ Link", false, w = 70.dp) { linkSrcChoice = true }
             LabelButton("+ Formula", false, w = 88.dp) { formulaPick = true }
+            LabelButton("+ Envelope", false, w = 96.dp) { envChoose = true }
             if (lane != null && lane.fromClips) LabelButton("Edit clip", false, w = 80.dp) { vm.autoClips.firstOrNull { it.track === t && it.paramName == lane.paramName }?.let { vm.selectedAutoClip = it; editClip = it } }
-            else if (lane != null && lane.lfo == null && lane.peak == null && lane.link == null && lane.formula == null && lane.points.size > 1) LabelButton("→ Clip", false, w = 70.dp) { vm.makeClipFromLane(t, lane)?.let { vm.message = "${it.name} is now an automation clip in the playlist (Tracks view); place it again by tapping its row." } }
+            else if (lane != null && lane.lfo == null && lane.peak == null && lane.link == null && lane.formula == null && lane.envelope == null && lane.points.size > 1) LabelButton("→ Clip", false, w = 70.dp) { vm.makeClipFromLane(t, lane)?.let { vm.message = "${it.name} is now an automation clip in the playlist (Tracks view); place it again by tapping its row." } }
             if (lane != null && !lane.fromClips) LabelButton("Delete", false, w = 64.dp) { vm.removeLane(t, lane) }
         }
-        if (lane != null && lane.lfo == null && lane.peak == null && lane.link == null && lane.formula == null && !lane.fromClips) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (short) 2.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (lane != null && lane.lfo == null && lane.peak == null && lane.link == null && lane.formula == null && lane.envelope == null && !lane.fromClips) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (short) 2.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val cur = lane.points.getOrNull(sel)
             CurveBar(cur, snapOn, { snapOn = it }) { np -> val pts = lane.points.toMutableList(); pts[sel] = np; vm.setLanePoints(t, lane, pts) }
         }
@@ -73,10 +76,16 @@ fun AutomationView(vm: DawViewModel) {
         else if (lane.lfo != null) LfoEditor(vm, t, lane)
         else if (lane.peak != null) PeakEditor(vm, t, lane)
         else if (lane.link != null) LinkEditor(vm, t, lane)
+        else if (lane.envelope != null) EnvelopeEditor(vm, t, lane)
         else if (lane.formula != null) FormulaEditor(vm, t, lane.paramName, lane.formula!!) { vm.setLaneFormula(t, lane, it) }
         else LaneEditor(vm, t, lane, sel, if (snapOn) com.zedokmusic.settings.AppSettings.snapBeats else 0f) { sel = it }
     }
     editClip?.let { AutoClipEditor(vm, it) { editClip = null } }
+    if (envChoose) AlertDialog(onDismissRequest = { envChoose = false }, containerColor = Zk.panel, title = { Text("Follow the notes of…") }, text = {
+        Column { vm.tracks.filter { it !== t }.forEach { s -> Text(s.name, color = s.color, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().clickable { envSource = s; envChoose = false }.padding(vertical = 10.dp)) }
+            Text("Every note of that track (every clip, for an audio track) triggers the envelope: it rises while the note is down and falls when it ends.", color = Zk.dim, fontSize = 12.sp) }
+    }, confirmButton = { TextButton({ envChoose = false }) { Text("Cancel") } })
+    envSource?.let { src -> ParamPicker(vm, t, "Parameter moved by ${src.name}", onPick = { idx -> vm.addEnvelopeLane(t, idx, src)?.let { vm.laneSelected = it }; envSource = null }, onDismiss = { envSource = null }) }
     if (formulaPick) ParamPicker(vm, t, "Parameter driven by a formula", onPick = { idx -> formulaParam = idx; formulaPick = false }, onDismiss = { formulaPick = false })
     formulaParam?.let { idx ->
         val nm = vm.loadParams(t).firstOrNull { it.index == idx }?.name ?: "parameter"
@@ -324,5 +333,37 @@ internal fun FormulaEditor(vm: DawViewModel, t: TrackM, paramName: String, expr:
             drawPath(path, t.color, style = Stroke(3f))
         }
         if (!compact) Text("t is the position in beats (4 beats = 1 bar), bar = t / 4, beat = the part of t after the comma, pi. Operators + - * / % ^ and parentheses. One value: sin cos tan abs sqrt exp log floor ceil frac round sign ease (0..1 smoothstep). Waves (the argument is a number of cycles, the result -1..1): tri saw sqr rand (a new random value every cycle) noise (smooth random). Two or three values: min max pow mod pulse(phase, width) step(edge, x) clamp(x, lo, hi) mix(a, b, k). The picture shows the first 16 beats. It follows tempo changes.", color = Zk.dim, fontSize = 10.sp)
+    }
+}
+
+/** Editor of an envelope controller: which track's notes trigger it, the five stages and the range the parameter moves over, with a picture of one note (1 beat long... 1 second held). */
+@Composable
+private fun EnvelopeEditor(vm: DawViewModel, t: TrackM, lane: AutoLane) {
+    val sp = lane.envelope ?: return
+    val src = vm.tracks.firstOrNull { it.id == sp.source }
+    val short = LocalShort.current
+    Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(if (short) 3.dp else 6.dp)) {
+        Text("Triggered by the notes of: ${src?.name ?: "(track removed)"}", color = src?.color ?: Zk.danger, fontSize = 14.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { vm.tracks.filter { it !== t }.take(6).forEach { s -> LabelButton(s.name.take(10), s.id == sp.source, w = 92.dp) { vm.setLaneEnvelope(t, lane, sp.copy(source = s.id)) } } }
+        @Composable fun row(label: String, v: Float, range: ClosedFloatingPointRange<Float>, text: String, set: (Float) -> Unit) {
+            Row(verticalAlignment = Alignment.CenterVertically) { Text(label, color = Zk.dim, fontSize = 11.sp, modifier = Modifier.width(70.dp)); Slider(v, set, Modifier.weight(1f), valueRange = range); Text(text, color = Zk.text, fontSize = 11.sp, modifier = Modifier.width(60.dp)) }
+        }
+        row("Attack", sp.attackMs, 0f..2000f, "${sp.attackMs.toInt()} ms") { vm.setLaneEnvelope(t, lane, sp.copy(attackMs = it)) }
+        row("Hold", sp.holdMs, 0f..2000f, "${sp.holdMs.toInt()} ms") { vm.setLaneEnvelope(t, lane, sp.copy(holdMs = it)) }
+        row("Decay", sp.decayMs, 0f..4000f, "${sp.decayMs.toInt()} ms") { vm.setLaneEnvelope(t, lane, sp.copy(decayMs = it)) }
+        row("Sustain", sp.sustain, 0f..1f, "${(sp.sustain * 100).toInt()}%") { vm.setLaneEnvelope(t, lane, sp.copy(sustain = it)) }
+        row("Release", sp.releaseMs, 0f..4000f, "${sp.releaseMs.toInt()} ms") { vm.setLaneEnvelope(t, lane, sp.copy(releaseMs = it)) }
+        row("Rest value", sp.lo, 0f..1f, "${(sp.lo * 100).toInt()}%") { vm.setLaneEnvelope(t, lane, sp.copy(lo = it)) }
+        row("Peak value", sp.hi, 0f..1f, "${(sp.hi * 100).toInt()}%") { vm.setLaneEnvelope(t, lane, sp.copy(hi = it)) }
+        Canvas(Modifier.fillMaxWidth().height(if (short) 70.dp else 120.dp).background(Zk.panel)) {
+            val w = size.width; val h = size.height; val hold = 1000f; val tot = sp.attackMs + sp.holdMs + sp.decayMs + hold + sp.releaseMs + 200f
+            fun lvl(ms: Float): Float { var x = ms; if (x < sp.attackMs) return if (sp.attackMs > 0f) x / sp.attackMs else 1f; x -= sp.attackMs; if (x < sp.holdMs) return 1f; x -= sp.holdMs; return if (x < sp.decayMs && sp.decayMs > 0f) 1f + (sp.sustain - 1f) * x / sp.decayMs else sp.sustain }
+            val gateEnd = sp.attackMs + sp.holdMs + sp.decayMs + hold; val path = Path(); val n = 200
+            for (i in 0..n) { val ms = tot * i / n; val e = if (ms < gateEnd) lvl(ms) else lvl(gateEnd) * (1f - ((ms - gateEnd) / sp.releaseMs.coerceAtLeast(1f))).coerceAtLeast(0f)
+                val v = (sp.lo + (sp.hi - sp.lo) * e).coerceIn(0f, 1f); val x = w * i / n; val y = h * (1f - v); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+            drawLine(Zk.line, Offset(w * gateEnd / tot, 0f), Offset(w * gateEnd / tot, h), 1f)
+            drawPath(path, t.color, style = Stroke(3f))
+        }
+        Text("${lane.paramName} follows the notes of ${src?.name ?: "the track"}: it rests at ${(sp.lo * 100).toInt()}%, each note raises it to ${(sp.hi * 100).toInt()}% (attack, hold, decay down to the sustain level), and when the note ends it falls back over the release. The picture shows a note held for 1 s; the line marks where it ends. Put the rest value above the peak to invert it. It follows the notes written in the playlist, not keys played live. Delete removes it.", color = Zk.dim, fontSize = 10.sp)
     }
 }

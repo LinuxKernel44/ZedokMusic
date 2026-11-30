@@ -185,7 +185,11 @@ void Engine::planLfo(Project& p) const {
     for (auto& b : p.buses) for (auto& f : b.fx) one(f.lanes);
 }
 void Engine::planLinks(Project& p) const {
+    auto gatesOf = [&](int id) { auto g = std::make_shared<zdsp::EnvGates>();
+        for (auto& s : p.tracks) if (s.id == id) { if (!s.notes.empty()) for (auto& n : s.notes) g->add(n.start, n.start + n.length); else for (auto& c : s.clips) if (!c.frozen) g->add(c.start, c.start + c.length); break; }
+        g->finish(); return std::shared_ptr<const zdsp::EnvGates>(g); };
     auto one = [&](std::vector<AutoLane>& lanes) {
+        for (auto& l : lanes) if (l.envelope) l.envGates = gatesOf(l.envSrc);
         for (auto& l : lanes) if (l.link) {
             l.linkBridge.reset(); l.linkLanes = nullptr;
             for (auto& s : p.tracks) if (s.id == l.linkSrcTrack) { l.linkBridge = s.plugin; l.linkLanes = &s.lanes; break; }
@@ -959,6 +963,7 @@ float Engine::peakValue(const AutoLane& l, int64_t pos) const {
 }
 float Engine::laneValue(const AutoLane& l, int64_t pos, int depth) const {
     if (l.peak) return peakValue(l, pos);
+    if (l.envelope) { const float e = l.envGates ? zdsp::envelopeAt(*l.envGates, l.envP, pos, kProjectRate) : 0.f; return std::clamp(l.envLo + (l.envHi - l.envLo) * e, 0.f, 1.f); }   // lo > hi inverts
     if (l.link) {
         float x = -1.f;
         if (depth < 2 && l.linkLanes) for (auto& s : *l.linkLanes) if (s.param == l.linkSrcParam && &s != &l && !s.link) { x = laneValue(s, pos, depth + 1); break; }   // the source is automated: use its lane

@@ -205,8 +205,8 @@ J(jintArray, guiState, jint track) {  // [state, width, height, x, y]
     int w, h, x, y; int st = eng().guiState(track, &w, &h, &x, &y); jint v[5] = {st, w, h, x, y};
     jintArray a = env->NewIntArray(5); env->SetIntArrayRegion(a, 0, 5, v); return a;
 }
-// meta = [param, pointCount, kind] per lane (kind 1 = LFO lane, 2 = peak controller lane); frames/values are the concatenated points; ctl = 8 floats per lane, read for kinds 1 and 2:
-// LFO [shape, cyclesPerBeat, depth, centre, phase], peak controller [source track id, attack ms, release ms, lo, hi, invert, boost (linear)].
+// meta = [param, pointCount, kind] per lane (kind 1 = LFO lane, 2 = peak controller lane, 3 = link, 4 = formula, 5 = envelope controller); frames/values are the concatenated points; ctl = 8 floats per lane, read for kinds 1 and 2:
+// LFO [shape, cyclesPerBeat, depth, centre, phase], envelope controller [source track id, attack ms, hold ms, decay ms, sustain, release ms, lo, hi (lo > hi inverts)], peak controller [source track id, attack ms, release ms, lo, hi, invert, boost (linear)].
 J(void, setAutomation, jint track, jlongArray meta, jlongArray frames, jfloatArray values, jbyteArray shapes, jfloatArray ctl, jobjectArray formulas) {
     const int nm = env->GetArrayLength(meta) / 3;
     std::vector<jlong> m(nm * 3), f(env->GetArrayLength(frames)); std::vector<jfloat> v(env->GetArrayLength(values)), lf(env->GetArrayLength(ctl)); std::vector<jbyte> sh(env->GetArrayLength(shapes));
@@ -218,6 +218,10 @@ J(void, setAutomation, jint track, jlongArray meta, jlongArray frames, jfloatArr
         o += c;
         if (m[i * 3 + 2] == 1 && q) { l.lfo = true; l.lfoShape = (uint8_t)std::clamp((int)q[0], 0, 5); l.lfoCycles = std::clamp(q[1], 0.01f, 64.f); l.lfoDepth = std::clamp(q[2], 0.f, 1.f); l.lfoCenter = std::clamp(q[3], 0.f, 1.f); l.lfoPhase = q[4]; lanes.push_back(std::move(l)); }
         else if (m[i * 3 + 2] == 2 && q) { l.peak = true; l.peakSrc = (int)q[0]; l.peakAtk = std::clamp(q[1], 0.f, 2000.f); l.peakRel = std::clamp(q[2], 0.f, 5000.f); l.peakLo = std::clamp(q[3], 0.f, 1.f); l.peakHi = std::clamp(q[4], 0.f, 1.f); l.peakInv = q[5] > 0.5f; l.peakBoost = std::clamp(q[6], 0.f, 64.f); lanes.push_back(std::move(l)); }
+        else if (m[i * 3 + 2] == 5 && q) {
+            l.envelope = true; l.envSrc = (int)q[0]; l.envP.attack = std::clamp(q[1], 0.f, 5000.f) * 0.001f; l.envP.hold = std::clamp(q[2], 0.f, 5000.f) * 0.001f; l.envP.decay = std::clamp(q[3], 0.f, 10000.f) * 0.001f;
+            l.envP.sustain = std::clamp(q[4], 0.f, 1.f); l.envP.release = std::clamp(q[5], 0.f, 10000.f) * 0.001f; l.envLo = std::clamp(q[6], 0.f, 1.f); l.envHi = std::clamp(q[7], 0.f, 1.f); lanes.push_back(std::move(l));
+        }
         else if (m[i * 3 + 2] == 4 && formulas && i < env->GetArrayLength(formulas)) {
             jstring js = (jstring)env->GetObjectArrayElement(formulas, i); const char* cs = js ? env->GetStringUTFChars(js, nullptr) : nullptr;
             std::string err; auto fx = cs ? zdsp::Formula::compile(cs, &err) : nullptr; if (cs) env->ReleaseStringUTFChars(js, cs); if (js) env->DeleteLocalRef(js);

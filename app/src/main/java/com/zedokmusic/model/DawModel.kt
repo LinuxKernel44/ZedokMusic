@@ -166,7 +166,13 @@ data class PeakSpec(val source: Int, val attackMs: Float = 5f, val releaseMs: Fl
  *  optionally inverted, bent by the curve [gamma] (1 = straight, above 1 = slow start, below 1 = fast start) and mapped onto [outLo]..[outHi] of this parameter. */
 data class LinkSpec(val srcTrack: Int, val srcParam: Int, val srcName: String, val inLo: Float = 0f, val inHi: Float = 1f, val outLo: Float = 0f, val outHi: Float = 1f, val invert: Boolean = false, val gamma: Float = 1f)
 
+/** An envelope controller: attack / hold / decay (ms), sustain 0..1 and release (ms) triggered by the notes (an audio track: the clips) of the track with engine id [source]; the parameter moves from [lo] (no note) to [hi]
+ *  (lo above hi inverts it). */
+data class EnvSpec(val source: Int, val attackMs: Float = 20f, val holdMs: Float = 0f, val decayMs: Float = 300f, val sustain: Float = 0.6f, val releaseMs: Float = 400f, val lo: Float = 0f, val hi: Float = 1f)
+
 class AutoLane(val paramName: String, var paramIndex: Int) {
+    /** Not null: this lane is an envelope controller following the notes of another track (its points are ignored). */
+    var envelope by androidx.compose.runtime.mutableStateOf<EnvSpec?>(null)
     /** Not null: this lane is a formula (an expression of the position in beats, see native/dsp/formula.h); its points are ignored. */
     var formula by androidx.compose.runtime.mutableStateOf<String?>(null)
     /** True while automation clips of the playlist drive this lane: its points are generated from them (see DawViewModel.syncAutoClips) and are not saved with the lane. */

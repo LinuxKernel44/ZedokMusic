@@ -13,6 +13,7 @@
 #include "plugin_bridge.h"
 #include "../../../../native/dsp/loudness.h"
 #include "../../../../native/dsp/formula.h"
+#include "../../../../native/dsp/envctl.h"
 #include "../../../../native/dsp/spectrum.h"
 #include "wav.h"
 
@@ -67,6 +68,8 @@ constexpr int kFxIdBase = 1000;   // effect ids start here, so one id space addr
 struct AutoLane {
     int param = 0; std::vector<int64_t> frames; std::vector<float> values; std::vector<uint8_t> shapes;
     // an LFO lane (instead of points): tempo-synced wave, see native/dsp/lfo.h
+    // an envelope controller lane: follows the notes (or, for an audio track, the clips) of track [envSrc]; the gates are collected by Engine::planLinks
+    bool envelope = false; int envSrc = 0; zdsp::EnvParams envP; float envLo = 0.f, envHi = 1.f; bool envInv = false; std::shared_ptr<const zdsp::EnvGates> envGates;
     bool formula = false; std::shared_ptr<const zdsp::Formula> fx;   // a formula lane: value = fx(position in beats), see native/dsp/formula.h
     bool lfo = false; uint8_t lfoShape = 0; float lfoCycles = 1.f, lfoDepth = 0.25f, lfoCenter = 0.5f; double lfoPhase = 0.0;
     // a peak controller lane: follows the level of track [peakSrc] (before its fader) and maps it onto [peakLo, peakHi] (inverted: loud = low), see Engine::peakValue
