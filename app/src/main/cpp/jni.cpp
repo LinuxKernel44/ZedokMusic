@@ -53,6 +53,13 @@ J(jfloatArray, stretch, jfloatArray in, jint channels, jint rate, jdouble tempo,
     std::vector<float> out = zedok::stretch(src.data(), frames, channels, rate, tempo, semis, profile);
     jfloatArray a = env->NewFloatArray((jsize)out.size()); if (a) env->SetFloatArrayRegion(a, 0, (jsize)out.size(), out.data()); return a;
 }
+// Formula check and preview: "" when [expr] compiles, else the message; evalFormula gives its value (0..1) at each of [beats].
+J(jstring, checkFormula, jstring expr) { const char* cs = env->GetStringUTFChars(expr, nullptr); std::string err; auto f = zdsp::Formula::compile(cs, &err); env->ReleaseStringUTFChars(expr, cs); return env->NewStringUTF(f ? "" : (err.empty() ? "invalid" : err.c_str())); }
+J(jfloatArray, evalFormula, jstring expr, jdoubleArray beats) {
+    const char* cs = env->GetStringUTFChars(expr, nullptr); std::string err; auto f = zdsp::Formula::compile(cs, &err); env->ReleaseStringUTFChars(expr, cs);
+    const jsize n = env->GetArrayLength(beats); std::vector<jdouble> b(n); env->GetDoubleArrayRegion(beats, 0, n, b.data()); std::vector<float> o(n, 0.f); if (f) for (jsize i = 0; i < n; i++) o[i] = f->eval(b[i]);
+    jfloatArray a = env->NewFloatArray(n); env->SetFloatArrayRegion(a, 0, n, o.data()); return a;
+}
 // Pitch tracking (YIN) of mono audio: returns [hop, f0 of frame 0, f0 of frame 1, ...] (Hz, 0 = unvoiced); null on failure.
 J(jfloatArray, pitchTrack, jfloatArray mono, jint rate) {
     if (!mono || rate < 8000) return nullptr;
@@ -200,7 +207,7 @@ J(jintArray, guiState, jint track) {  // [state, width, height, x, y]
 }
 // meta = [param, pointCount, kind] per lane (kind 1 = LFO lane, 2 = peak controller lane); frames/values are the concatenated points; ctl = 8 floats per lane, read for kinds 1 and 2:
 // LFO [shape, cyclesPerBeat, depth, centre, phase], peak controller [source track id, attack ms, release ms, lo, hi, invert, boost (linear)].
-J(void, setAutomation, jint track, jlongArray meta, jlongArray frames, jfloatArray values, jbyteArray shapes, jfloatArray ctl) {
+J(void, setAutomation, jint track, jlongArray meta, jlongArray frames, jfloatArray values, jbyteArray shapes, jfloatArray ctl, jobjectArray formulas) {
     const int nm = env->GetArrayLength(meta) / 3;
     std::vector<jlong> m(nm * 3), f(env->GetArrayLength(frames)); std::vector<jfloat> v(env->GetArrayLength(values)), lf(env->GetArrayLength(ctl)); std::vector<jbyte> sh(env->GetArrayLength(shapes));
     env->GetLongArrayRegion(meta, 0, nm * 3, m.data()); env->GetLongArrayRegion(frames, 0, (jsize)f.size(), f.data()); env->GetFloatArrayRegion(values, 0, (jsize)v.size(), v.data()); env->GetByteArrayRegion(shapes, 0, (jsize)sh.size(), sh.data()); env->GetFloatArrayRegion(ctl, 0, (jsize)lf.size(), lf.data());
@@ -211,6 +218,11 @@ J(void, setAutomation, jint track, jlongArray meta, jlongArray frames, jfloatArr
         o += c;
         if (m[i * 3 + 2] == 1 && q) { l.lfo = true; l.lfoShape = (uint8_t)std::clamp((int)q[0], 0, 5); l.lfoCycles = std::clamp(q[1], 0.01f, 64.f); l.lfoDepth = std::clamp(q[2], 0.f, 1.f); l.lfoCenter = std::clamp(q[3], 0.f, 1.f); l.lfoPhase = q[4]; lanes.push_back(std::move(l)); }
         else if (m[i * 3 + 2] == 2 && q) { l.peak = true; l.peakSrc = (int)q[0]; l.peakAtk = std::clamp(q[1], 0.f, 2000.f); l.peakRel = std::clamp(q[2], 0.f, 5000.f); l.peakLo = std::clamp(q[3], 0.f, 1.f); l.peakHi = std::clamp(q[4], 0.f, 1.f); l.peakInv = q[5] > 0.5f; l.peakBoost = std::clamp(q[6], 0.f, 64.f); lanes.push_back(std::move(l)); }
+        else if (m[i * 3 + 2] == 4 && formulas && i < env->GetArrayLength(formulas)) {
+            jstring js = (jstring)env->GetObjectArrayElement(formulas, i); const char* cs = js ? env->GetStringUTFChars(js, nullptr) : nullptr;
+            std::string err; auto fx = cs ? zdsp::Formula::compile(cs, &err) : nullptr; if (cs) env->ReleaseStringUTFChars(js, cs); if (js) env->DeleteLocalRef(js);
+            if (fx) { l.formula = true; l.fx = fx; lanes.push_back(std::move(l)); }   // a formula that does not compile is dropped (the app checks it first)
+        }
         else if (m[i * 3 + 2] == 3 && q) { l.link = true; l.linkSrcTrack = (int)q[0]; l.linkSrcParam = (int)q[1]; l.linkInLo = std::clamp(q[2], 0.f, 1.f); l.linkInHi = std::clamp(q[3], 0.f, 1.f); l.linkOutLo = std::clamp(q[4], 0.f, 1.f); l.linkOutHi = std::clamp(q[5], 0.f, 1.f); l.linkInv = q[6] > 0.5f; l.linkGamma = std::clamp(q[7], 0.1f, 10.f); lanes.push_back(std::move(l)); }
         else if (!l.frames.empty()) lanes.push_back(std::move(l));
     }

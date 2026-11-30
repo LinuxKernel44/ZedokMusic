@@ -15,4 +15,5 @@ python3 t_slicepts.py
 g++ -std=c++17 -O2 t_pitch.cpp -o /tmp/zpitch && /tmp/zpitch
 g++ -std=c++17 -O2 t_lfo.cpp -o /tmp/zlfo && /tmp/zlfo
 g++ -std=c++17 -O2 t_curve.cpp -o /tmp/zcurve && /tmp/zcurve
+g++ -std=c++17 -O2 -fsanitize=address,undefined t_formula.cpp -o /tmp/zformula && /tmp/zformula
 ../presets/build.sh

@@ -179,7 +179,7 @@ void Engine::setLoop(bool on, int64_t s, int64_t e) {
 void Engine::setTempo(double bpm) { tempo_.store(bpm < 20.0 ? 20.0 : bpm > 400.0 ? 400.0 : bpm); edit([](Project&) {}); }   // an edit, so that the LFO lanes pick up the new tempo
 void Engine::planLfo(Project& p) const {
     const double b0 = tempo_.load(std::memory_order_relaxed);
-    auto one = [&](std::vector<AutoLane>& lanes) { for (auto& l : lanes) if (l.lfo) { l.bpm0 = b0; l.tmFrames = p.tempoFrames; l.tmBpm = p.tempoBpm; } };
+    auto one = [&](std::vector<AutoLane>& lanes) { for (auto& l : lanes) if (l.lfo || l.formula) { l.bpm0 = b0; l.tmFrames = p.tempoFrames; l.tmBpm = p.tempoBpm; } };
     for (auto& t : p.tracks) { one(t.lanes); for (auto& f : t.fx) one(f.lanes); }
     for (auto& f : p.masterFx) one(f.lanes);
     for (auto& b : p.buses) for (auto& f : b.fx) one(f.lanes);
@@ -927,6 +927,7 @@ void Engine::pluginCollect(const Project& p, MixState& ms, int frames, int64_t m
 }
 
 static float laneValueAt(const AutoLane& l, int64_t pos) {
+    if (l.formula) return l.fx ? l.fx->eval(zdsp::ppqAt(pos, l.bpm0, l.tmFrames, l.tmBpm, kProjectRate)) : 0.f;
     if (l.lfo) return zdsp::lfoValue(l.lfoShape, l.lfoCycles, l.lfoDepth, l.lfoCenter, l.lfoPhase, zdsp::ppqAt(pos, l.bpm0, l.tmFrames, l.tmBpm, kProjectRate));
     const size_t n = l.frames.size();
     if (n == 0) return 0.f;

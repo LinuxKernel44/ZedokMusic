@@ -52,6 +52,8 @@ object NativeEngine {
     /** [momentary, short-term, integrated LUFS, range LU, true peak dB, sample peak dB, correlation]; -200 = no value yet. */
     external fun loudness(): FloatArray
     external fun spectrum(bands: Int): FloatArray
+    external fun checkFormula(expr: String): String
+    external fun evalFormula(expr: String, beats: DoubleArray): FloatArray
     external fun pitchTrack(mono: FloatArray, rate: Int): FloatArray?
     external fun psola(interleaved: FloatArray, channels: Int, rate: Int, f0: FloatArray, ratio: FloatArray): FloatArray?
     external fun stretch(interleaved: FloatArray, channels: Int, rate: Int, tempo: Double, semitones: Double, profile: Int): FloatArray?
@@ -124,7 +126,7 @@ object NativeEngine {
 
     // --- plugin parameters (normalized 0..1); valid once pluginState == 2 ---
     /** Automation lanes: [meta] = (param index, point count) per lane; [frames]/[values] = all points, lane after lane. */
-    external fun setAutomation(track: Int, meta: LongArray, frames: LongArray, values: FloatArray, shapes: ByteArray, lfo: FloatArray)
+    external fun setAutomation(track: Int, meta: LongArray, frames: LongArray, values: FloatArray, shapes: ByteArray, lfo: FloatArray, formulas: Array<String>)
     /** Parameter edits made inside the plugin editor since the last call: index, value, index, value... */
     external fun pollEdits(track: Int): FloatArray
     /** Plugin editor: [cmd] 1 = open, 2 = close. */

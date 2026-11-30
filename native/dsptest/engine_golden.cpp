@@ -345,6 +345,23 @@ static int curveEngineChecks() {
     return fails;
 }
 
+// ---- formula lanes through the engine (Volume of a Hybrid; the formula follows the tempo) ----
+static int formulaChecks() {
+    int fails = 0; auto check = [&](const char* what, bool ok, double v) { printf("formula engine: %-66s %s (%.3f)\n", what, ok ? "ok" : "FAILED", v); if (!ok) fails++; };
+    const auto rmsWin = [&](const std::vector<float>& o, double a, double b) { double sum = 0; size_t n = 0; for (size_t i = (size_t)(a * kProjectRate); i < (size_t)(b * kProjectRate) && 2 * i < o.size(); i++, n++) sum += (double)o[2 * i] * o[2 * i]; return std::sqrt(sum / std::max<size_t>(1, n)); };
+    const auto run = [&](const char* expr, double bpm) { auto ep = std::make_unique<Engine>(); Engine& e = *ep; e.setTempo(bpm); int t = e.addTrack(); e.createNativePlugin(t, "hybrid"); notes(e, t, {{45, 0.0, 3.8, 100}});
+        int vol = -1; for (int i = 0; i < e.paramCount(t); i++) { std::string n, u; float d = 0; int st = 0; if (e.paramInfo(t, i, &n, &u, &d, &st) && n == "Volume") vol = i; }
+        std::string err; AutoLane l; l.param = vol; l.formula = true; l.fx = zdsp::Formula::compile(expr, &err); e.setAutomation(t, {l});
+        std::vector<float> o; e.renderMix(0, 4 * kProjectRate, 0, o); return o; };
+    // square wave of one cycle per beat, high in the first half: 120 BPM = 0.5 s per beat
+    const auto a = run("0.5 + 0.4 * sqr(t)", 120.0), b = run("0.5 + 0.4 * sqr(t)", 60.0);
+    check("120 BPM: 0.25 s high then 0.25 s low (>= 15 dB)", 20 * std::log10(rmsWin(a, 0.10, 0.22) / rmsWin(a, 0.35, 0.47)) > 15, 20 * std::log10(rmsWin(a, 0.10, 0.22) / rmsWin(a, 0.35, 0.47)));
+    check("60 BPM: the same formula runs twice as slowly (high until 0.5 s, low until 1 s)", 20 * std::log10(rmsWin(b, 0.20, 0.45) / rmsWin(b, 0.60, 0.95)) > 15, 20 * std::log10(rmsWin(b, 0.20, 0.45) / rmsWin(b, 0.60, 0.95)));
+    const auto c = run("ease(t / 4)", 120.0);   // rises over 4 beats = 2 s
+    check("a ramp is quiet at the start and louder at 1.8 s (> 12 dB)", 20 * std::log10(rmsWin(c, 1.7, 1.9) / rmsWin(c, 0.05, 0.25)) > 12, 20 * std::log10(rmsWin(c, 1.7, 1.9) / rmsWin(c, 0.05, 0.25)));
+    return fails;
+}
+
 // ---- per-note properties (pan, fine pitch, cutoff, release) through the whole chain: project note -> engine event -> instrument ----
 static void oneNote(Engine& e, const char* plugin, int pitch, double lenSec, int8_t pan, int8_t cutoff, int8_t res, int8_t fine, int8_t release) {
     int t = e.addTrack(); e.createNativePlugin(t, plugin);
@@ -452,6 +469,7 @@ int main(int argc, char** argv) {
     fails += peakChecks();
     fails += linkChecks();
     fails += curveEngineChecks();
+    fails += formulaChecks();
     fails += notePropChecks();
     fails += tempoMapChecks();
     if (mode == "--update") { FILE* f = fopen(file.c_str(), "w"); if (!f) return 2; fputs(table.c_str(), f); fclose(f); printf("wrote %s\n", file.c_str()); }

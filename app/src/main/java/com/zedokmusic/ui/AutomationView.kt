@@ -3,6 +3,7 @@ package com.zedokmusic.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -35,6 +36,8 @@ fun AutomationView(vm: DawViewModel) {
     var pickLfo by remember { mutableStateOf(false) }
     var editClip by remember { mutableStateOf<AutoClipM?>(null) }
     var snapOn by remember { mutableStateOf(true) }
+    var formulaPick by remember { mutableStateOf(false) }          // + Formula, step 1: which parameter
+    var formulaParam by remember { mutableStateOf<Int?>(null) }     // step 2: write the expression
     var pickPeak by remember { mutableStateOf<TrackM?>(null) }   // a source chosen: the next parameter becomes a peak controller
     var choosingSource by remember { mutableStateOf(false) }
     var linkSrcChoice by remember { mutableStateOf(false) }         // + Link, step 1: which track has the source parameter
@@ -53,11 +56,12 @@ fun AutomationView(vm: DawViewModel) {
             LabelButton("+ LFO", false, w = 64.dp) { pickLfo = true; pickPeak = null; picking = true }
             LabelButton("+ Peak", false, w = 70.dp) { choosingSource = true }
             LabelButton("+ Link", false, w = 70.dp) { linkSrcChoice = true }
+            LabelButton("+ Formula", false, w = 88.dp) { formulaPick = true }
             if (lane != null && lane.fromClips) LabelButton("Edit clip", false, w = 80.dp) { vm.autoClips.firstOrNull { it.track === t && it.paramName == lane.paramName }?.let { vm.selectedAutoClip = it; editClip = it } }
-            else if (lane != null && lane.lfo == null && lane.peak == null && lane.link == null && lane.points.size > 1) LabelButton("→ Clip", false, w = 70.dp) { vm.makeClipFromLane(t, lane)?.let { vm.message = "${it.name} is now an automation clip in the playlist (Tracks view); place it again by tapping its row." } }
+            else if (lane != null && lane.lfo == null && lane.peak == null && lane.link == null && lane.formula == null && lane.points.size > 1) LabelButton("→ Clip", false, w = 70.dp) { vm.makeClipFromLane(t, lane)?.let { vm.message = "${it.name} is now an automation clip in the playlist (Tracks view); place it again by tapping its row." } }
             if (lane != null && !lane.fromClips) LabelButton("Delete", false, w = 64.dp) { vm.removeLane(t, lane) }
         }
-        if (lane != null && lane.lfo == null && lane.peak == null && lane.link == null && !lane.fromClips) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (short) 2.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (lane != null && lane.lfo == null && lane.peak == null && lane.link == null && lane.formula == null && !lane.fromClips) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (short) 2.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val cur = lane.points.getOrNull(sel)
             CurveBar(cur, snapOn, { snapOn = it }) { np -> val pts = lane.points.toMutableList(); pts[sel] = np; vm.setLanePoints(t, lane, pts) }
         }
@@ -69,9 +73,18 @@ fun AutomationView(vm: DawViewModel) {
         else if (lane.lfo != null) LfoEditor(vm, t, lane)
         else if (lane.peak != null) PeakEditor(vm, t, lane)
         else if (lane.link != null) LinkEditor(vm, t, lane)
+        else if (lane.formula != null) FormulaEditor(vm, t, lane.paramName, lane.formula!!) { vm.setLaneFormula(t, lane, it) }
         else LaneEditor(vm, t, lane, sel, if (snapOn) com.zedokmusic.settings.AppSettings.snapBeats else 0f) { sel = it }
     }
     editClip?.let { AutoClipEditor(vm, it) { editClip = null } }
+    if (formulaPick) ParamPicker(vm, t, "Parameter driven by a formula", onPick = { idx -> formulaParam = idx; formulaPick = false }, onDismiss = { formulaPick = false })
+    formulaParam?.let { idx ->
+        val nm = vm.loadParams(t).firstOrNull { it.index == idx }?.name ?: "parameter"
+        var text by remember(idx) { mutableStateOf("0.5 + 0.4 * sin(2 * pi * t / 4)") }
+        AlertDialog(onDismissRequest = { formulaParam = null }, containerColor = Zk.panel, title = { Text("Formula for $nm") }, text = {
+            Box(Modifier.heightIn(max = 380.dp)) { FormulaEditor(vm, t, nm, text, compact = true) { text = it } }
+        }, confirmButton = { TextButton({ vm.addFormulaLane(t, idx, text)?.let { vm.laneSelected = it; formulaParam = null } }) { Text("Create") } }, dismissButton = { TextButton({ formulaParam = null }) { Text("Cancel") } })
+    }
     if (linkSrcChoice) AlertDialog(onDismissRequest = { linkSrcChoice = false }, containerColor = Zk.panel, title = { Text("Link to a parameter of…") }, text = {
         Column { vm.tracks.filter { it.pluginState == 2 }.forEach { s -> Text(s.name + if (s === t) " (this one)" else "", color = s.color, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().clickable { linkSrcTrack = s; linkSrcChoice = false }.padding(vertical = 10.dp)) }
             Text("Pick the track that has the knob that will drive this one. The link follows it while you turn it and while it is automated.", color = Zk.dim, fontSize = 12.sp) }
@@ -285,3 +298,31 @@ internal fun CurveBar(cur: AutoPoint?, snapOn: Boolean, onSnap: (Boolean) -> Uni
     }
 }
 private fun Modifier.horizontalScrollSafe(): Modifier = this
+
+private val FORMULA_EXAMPLES = listOf(
+    "Sine, 1 bar" to "0.5 + 0.4 * sin(2 * pi * t / 4)", "Triangle, 2 bars" to "0.5 + 0.45 * tri(t / 8)", "Ramp up over 4 bars" to "ease(t / 16)", "Saw, 1 beat" to "0.5 + 0.45 * saw(t)",
+    "Random steps, 1/4" to "0.5 + 0.45 * rand(t)", "Smooth random, 1 bar" to "0.5 + 0.4 * noise(t / 4)", "Pulse, 1/8" to "0.5 + 0.4 * pulse(t * 2, 0.25)", "Fade in then out" to "ease(t / 8) * ease((32 - t) / 8)")
+
+/** Editor of a formula: the expression (t = beats, bar, beat, pi; sin cos abs min max clamp mix ease tri saw sqr pulse rand noise ...), a check of what you wrote and a picture of the next 16 beats. */
+@Composable
+internal fun FormulaEditor(vm: DawViewModel, t: TrackM, paramName: String, expr: String, compact: Boolean = false, set: (String) -> Unit) {
+    var text by remember(expr) { mutableStateOf(expr) }
+    val err = remember(text) { vm.checkFormula(text) }
+    val beats = remember { DoubleArray(160) { it * 0.1 } }
+    val curve = remember(text, err) { if (err.isEmpty()) vm.evalFormula(text, beats) else null }
+    Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = if (compact) 0.dp else 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedTextField(text, { text = it.take(400); if (vm.checkFormula(text).isEmpty()) set(text) }, singleLine = false, minLines = 1, maxLines = 3, label = { Text("value of $paramName = f(t)") }, isError = err.isNotEmpty(), modifier = Modifier.fillMaxWidth())
+        Text(if (err.isEmpty()) "OK: the result is kept between 0 and 1." else "Error: $err", color = if (err.isEmpty()) Zk.dim else Zk.danger, fontSize = 11.sp)
+        Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            FORMULA_EXAMPLES.forEach { (n, e) -> LabelButton(n, text == e, w = 140.dp) { text = e; set(e) } }
+        }
+        Canvas(Modifier.fillMaxWidth().height(if (compact) 80.dp else 140.dp).background(Zk.panel)) {
+            for (b in 0..16 step 4) { val x = b / 16f * size.width; drawLine(Zk.line, Offset(x, 0f), Offset(x, size.height), 1f) }
+            drawLine(Zk.line, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 1f)
+            val c = curve ?: return@Canvas; val path = Path()
+            for (i in c.indices) { val x = i / (c.size - 1f) * size.width; val y = (1f - c[i]) * size.height; if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+            drawPath(path, t.color, style = Stroke(3f))
+        }
+        if (!compact) Text("t is the position in beats (4 beats = 1 bar), bar = t / 4, beat = the part of t after the comma, pi. Operators + - * / % ^ and parentheses. One value: sin cos tan abs sqrt exp log floor ceil frac round sign ease (0..1 smoothstep). Waves (the argument is a number of cycles, the result -1..1): tri saw sqr rand (a new random value every cycle) noise (smooth random). Two or three values: min max pow mod pulse(phase, width) step(edge, x) clamp(x, lo, hi) mix(a, b, k). The picture shows the first 16 beats. It follows tempo changes.", color = Zk.dim, fontSize = 10.sp)
+    }
+}
