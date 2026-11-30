@@ -48,8 +48,9 @@ enum class Dither { Off = 0, Tpdf = 1, Shaped = 2 };
  * rounding noise away from the low and middle frequencies, where the ear is most sensitive, towards the highest ones. Samples are clipped to full scale.
  */
 inline void quantize(std::vector<float>& st, int bits, Dither mode, uint32_t seed = 12345u, double scale = 0.0) {
-    const double hi = (double)((1LL << (bits - 1)) - 1), lo = -(double)(1LL << (bits - 1));
-    const double full = scale > 0.0 ? scale : hi;   // the writers disagree by one step: WAV uses 2^(bits-1)-1, FLAC 2^(bits-1)
+    const double top = (double)((1LL << (bits - 1)) - 1), bottom = -(double)(1LL << (bits - 1));
+    const double full = scale > 0.0 ? scale : top;   // the writers disagree by one step: WAV uses 2^(bits-1)-1, FLAC 2^(bits-1)
+    const double hi = std::min(top, full), lo = std::max(bottom, -full);   // never beyond what the writer maps back to full scale
     uint64_t s = 0x9E3779B97F4A7C15ull ^ seed;
     auto rnd = [&]() { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return (double)(s >> 11) * (1.0 / 9007199254740992.0); };   // [0,1)
     double err[2] = {0, 0};
