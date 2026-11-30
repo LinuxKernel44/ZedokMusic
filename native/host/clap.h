@@ -248,7 +248,7 @@ static int run(ZkBridge* B, HMODULE m, const char* path, int frames, double rate
     gServing = true;
     printf("zhost ready (CLAP): %s, frames=%d rate=%.0f in=%d params=%u\n", L.desc->name ? L.desc->name : "", frames, rate, nIn, np); fflush(stdout);
     InterlockedExchange((volatile LONG*)&B->host_state, ZK_HOST_READY);
-    if (gGui) CreateThread(nullptr, 0, guiThread, nullptr, 0, nullptr);
+    CreateThread(nullptr, 0, guiThread, nullptr, 0, nullptr);   // always: a plugin without an editor must answer "failed" to the app, not leave it waiting
     serve(B, frames, rate, nIn, [&](int n, int nev, int nch) {
         if (nIn) { memcpy(a.inL.data(), B->in[0], n * 4); memcpy(a.inR.data(), B->in[1], n * 4); }
         process(a, n, B->events, nev, B->changes, nch, B);
