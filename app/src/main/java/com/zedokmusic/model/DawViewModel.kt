@@ -1297,10 +1297,18 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     }
     /** Re-applies saved values once the plugin is up (matching by name, so a plugin update that shifts indices stays safe). */
     /** A saved bank path that no longer exists (the project was moved or copied) is looked up again in this project's Banks folder. */
-    private fun relocateBank(key: String, path: String): String {
-        if (key != "bank" || path.isBlank() || File(path).exists()) return path
-        val k = path.replace('\\', '/').indexOf("/Banks/"); val root = store?.banks(projectName) ?: return path
-        if (k >= 0) { val f = File(root, path.substring(k + 7)); if (f.exists()) return f.absolutePath }
+    private fun relocateBank(key: String, path: String): String = if (key == "bank" || key == "sample") relocate(path) else path
+    /**
+     * A saved path that no longer exists (the project was copied, renamed, or came in a zip from another machine) is looked up again in this project's own Samples, Banks and Kits folders:
+     * ".../Projects/Other/Samples/a/b.wav" becomes "<this project>/Samples/a/b.wav" when that file exists.
+     */
+    private fun relocate(path: String): String {
+        if (path.isBlank() || File(path).exists()) return path
+        val s = store ?: return path; val n = path.replace('\\', '/')
+        for (part in listOf("Samples", "Banks", "Kits")) {
+            val k = n.indexOf("/$part/"); if (k < 0) continue
+            val f = File(File(s.dir(projectName), part), n.substring(k + part.length + 2)); if (f.exists()) return f.absolutePath
+        }
         return path
     }
     private fun applyPending(t: TrackM) {
@@ -1635,6 +1643,36 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- export ----------
+    // ---------- project zip ----------
+    /** Saves the project and writes it as one zip (project file, Samples, Presets, Kits, Banks) in its Exports folder, to carry it to a PC or another phone. */
+    fun exportProjectZip() {
+        val s = store ?: run { message = "No workspace folder."; return }
+        if (projectBusy || exporting) return
+        if (formatLocked) { message = "This project comes from a newer version of ZedokMusic: it is not saved, so it cannot be zipped."; return }
+        save(); val name = projectName; val dir = s.dir(name); val exp = s.exports(name); exp.mkdirs()
+        var out = File(exp, "$name.zip"); var n = 2; while (out.exists()) out = File(exp, "$name ($n).zip").also { n++ }
+        message = "Zipping the project…"
+        Thread {
+            val msg = try { val r = out.outputStream().use { ProjectZip.write(name, dir, it) }; "Project zip saved: ${out.name} (${r.files} files, %.1f MB) in the project's Exports folder.".format(out.length() / 1048576.0) }
+            catch (t: Throwable) { out.delete(); "Could not zip the project: ${t.message}" }
+            viewModelScope.launch { message = msg }
+        }.start()
+    }
+    /** Reads a project zip the user picked into a new project (renamed if the name is taken) and opens it. */
+    fun importProjectZip(uri: android.net.Uri) {
+        val s = store ?: run { message = "No workspace folder."; return }
+        if (projectBusy) return
+        message = "Importing the project…"
+        Thread {
+            val cr = getApplication<Application>().contentResolver
+            val result = try { cr.openInputStream(uri)?.use { Result.success(ProjectZip.read(it, s.root, { n -> s.uniqueName(n) })) } ?: Result.failure(IllegalStateException("cannot read the file")) } catch (t: Throwable) { Result.failure(t) }
+            viewModelScope.launch {
+                result.onSuccess { r -> openProject(r.name); message = "Project imported as \"${r.name}\" (${r.files} files, %.1f MB) and opened.".format(r.bytes / 1048576.0) }
+                    .onFailure { message = "Could not import the project: ${it.message}" }
+            }
+        }.start()
+    }
+
     // ---------- MIDI files ----------
     /** Writes the arranged song (the playlist's notes, every instrument track) as a Standard MIDI File in the project's Exports folder: tempo map, time signatures, markers, one named track per instrument. */
     fun exportMidi(name: String, into: File? = null, quiet: Boolean = false): File? {
@@ -2262,7 +2300,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
                 readPluginState(t, o)
                 loadFx(t, o.optJSONArray("fx"))
                 val ca = o.getJSONArray("clips")
-                for (k in 0 until ca.length()) { val c = ca.getJSONObject(k); val src = File(c.optString("src", c.getString("path"))); val w = File(c.getString("path")).takeIf { it.exists() } ?: src.takeIf { it.exists() }
+                for (k in 0 until ca.length()) { val c = ca.getJSONObject(k); val src = File(relocate(c.optString("src", c.getString("path")))); val w = File(relocate(c.getString("path"))).takeIf { it.exists() } ?: src.takeIf { it.exists() }
                     if (w != null) importClip(t, w, c.getDouble("start").toFloat())?.let { cl ->
                         cl.src = src.absolutePath; cl.semis = c.optDouble("semis", 0.0).toFloat(); cl.speed = c.optDouble("speed", 1.0).toFloat(); cl.mode = c.optInt("mode", 1); cl.srcBpm = c.optDouble("srcBpm", 0.0).toFloat()
                         if (w == src && (cl.semis != 0f || cl.speed != 1f)) { cl.semis = 0f; cl.speed = 1f }   // the processed copy is gone: back to the original

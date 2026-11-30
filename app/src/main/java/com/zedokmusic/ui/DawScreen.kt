@@ -37,6 +37,7 @@ fun DawScreen(vm: DawViewModel) {
     var ppb by vm::ppb   // saved with the project
     var dialog by remember { mutableStateOf<String?>(null) }
     val midiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.pickMidi(uri) }
+    val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.importProjectZip(uri) }
     vm.midiPending?.let { MidiImportDialog(vm, it) }
     // A new project starts from the default layout: Tracks tab, no on-screen keys, default octave.
     LaunchedEffect(vm.newProjectRevision) { if (vm.newProjectRevision > 0) { panel = Panel.Arrange; bottom = Panel.Piano; showKeys = false; octave = 3 } }
@@ -79,7 +80,7 @@ fun DawScreen(vm: DawViewModel) {
             CompositionLocalProvider(LocalShort provides short) {
             Column(Modifier.fillMaxSize()) {
                 Transport(vm, !wide && !short, short, showKeys, rollOpen, onRecord = { onRecord() }, onMidi = { dialog = "midi" }, onKeys0 = {}, { showKeys = !showKeys }, onAddInstrument = { plugins = vm.scanPlugins(); dialog = "plugins" },
-                    onAddAudio = { vm.addAudioTrack() }, onTempo = { dialog = "tempo" }, onSave = { vm.saveByHand() }, onExport = { dialog = "export" }, onExportMidi = { dialog = "exportmidi" }, onExportFl = { dialog = "exportfl" }, onImportMidi = { midiPicker.launch(arrayOf("audio/midi", "audio/mid", "application/x-midi", "audio/x-midi", "application/octet-stream")) }, onExports = { dialog = "exports" }, onInstallers = { dialog = "installers" }, onSettings = { showSettings = true }, onProject = { dialog = it })
+                    onAddAudio = { vm.addAudioTrack() }, onTempo = { dialog = "tempo" }, onSave = { vm.saveByHand() }, onExport = { dialog = "export" }, onExportMidi = { dialog = "exportmidi" }, onExportFl = { dialog = "exportfl" }, onExportZip = { vm.exportProjectZip() }, onImportZip = { zipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, onImportMidi = { midiPicker.launch(arrayOf("audio/midi", "audio/mid", "application/x-midi", "audio/x-midi", "application/octet-stream")) }, onExports = { dialog = "exports" }, onInstallers = { dialog = "installers" }, onSettings = { showSettings = true }, onProject = { dialog = it })
                 if (short) {
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         Column(Modifier.width(74.dp).fillMaxHeight().background(Zk.panel).verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -192,7 +193,7 @@ private fun PanelChip(text: String, active: Boolean, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun Transport(vm: DawViewModel, compact: Boolean, oneRow: Boolean, keys: Boolean, rollOpen: Boolean, onRecord: () -> Unit, onMidi: () -> Unit, onKeys0: () -> Unit, onKeys: () -> Unit, onAddInstrument: () -> Unit, onAddAudio: () -> Unit, onTempo: () -> Unit, onSave: () -> Unit, onExport: () -> Unit, onExportMidi: () -> Unit, onExportFl: () -> Unit, onImportMidi: () -> Unit, onExports: () -> Unit, onInstallers: () -> Unit, onSettings: () -> Unit, onProject: (String) -> Unit) {
+private fun Transport(vm: DawViewModel, compact: Boolean, oneRow: Boolean, keys: Boolean, rollOpen: Boolean, onRecord: () -> Unit, onMidi: () -> Unit, onKeys0: () -> Unit, onKeys: () -> Unit, onAddInstrument: () -> Unit, onAddAudio: () -> Unit, onTempo: () -> Unit, onSave: () -> Unit, onExport: () -> Unit, onExportMidi: () -> Unit, onExportFl: () -> Unit, onExportZip: () -> Unit, onImportZip: () -> Unit, onImportMidi: () -> Unit, onExports: () -> Unit, onInstallers: () -> Unit, onSettings: () -> Unit, onProject: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     // Phones: tighter sizes so the whole transport (stop, play, loop, rec, position, tempo) fits even on dense, narrow screens.
     val bs = if (compact || oneRow) 36.dp else 40.dp
@@ -238,6 +239,8 @@ private fun Transport(vm: DawViewModel, compact: Boolean, oneRow: Boolean, keys:
                 DropdownMenuItem(text = { Text("Export MIDI…") }, onClick = { fileMenu = false; onExportMidi() })
                 DropdownMenuItem(text = { Text("Export for FL Studio…") }, onClick = { fileMenu = false; onExportFl() })
                 DropdownMenuItem(text = { Text("Import MIDI…") }, onClick = { fileMenu = false; onImportMidi() })
+                DropdownMenuItem(text = { Text("Export project (zip)…") }, onClick = { fileMenu = false; onExportZip() })
+                DropdownMenuItem(text = { Text("Import project (zip)…") }, onClick = { fileMenu = false; onImportZip() })
                 DropdownMenuItem(text = { Text("Exported files…") }, onClick = { fileMenu = false; onExports() })
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text("Collect samples into project") }, onClick = { fileMenu = false; onProject("collect") })
