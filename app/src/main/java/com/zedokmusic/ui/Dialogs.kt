@@ -260,3 +260,23 @@ fun FlExportDialog(defaultName: String, onExport: (name: String, pcFolder: Strin
         }
     }, confirmButton = { TextButton({ onExport(name, pc, audio); onDismiss() }) { Text("Export") } }, dismissButton = { TextButton(onDismiss) { Text("Cancel") } })
 }
+
+@Composable
+fun FlpImportDialog(vm: com.zedokmusic.model.DawViewModel, p: com.zedokmusic.model.Flp.Project) {
+    var useTempo by remember { mutableStateOf(true) }
+    val arr = p.arrangement; val withNotes = p.patterns.flatMap { it.notes.map { n -> n.channel } }.toSet().size
+    val notes = p.patterns.sumOf { it.notes.size }; val blocks = arr?.items?.count { it.pattern != null } ?: 0; val clips = arr?.items?.count { it.channel != null } ?: 0
+    AlertDialog(onDismissRequest = { vm.cancelFlpImport() }, containerColor = Zk.panel, title = { Text("Import FL Studio project") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text(p.title.ifBlank { vm.flpPendingName }, fontSize = 15.sp)
+            Text("FL Studio ${p.version.ifBlank { "?" }}, ${"%.2f".format(p.bpm)} BPM, ${p.num}/${p.den}", color = Zk.dim, fontSize = 12.sp)
+            Text("$withNotes channel${if (withNotes != 1) "s" else ""} with notes, ${p.patterns.count { it.notes.isNotEmpty() }} pattern${if (p.patterns.count { it.notes.isNotEmpty() } != 1) "s" else ""} with $notes notes, $blocks playlist block${if (blocks != 1) "s" else ""}", color = Zk.dim, fontSize = 12.sp)
+            if (clips > 0) Text("$clips audio or automation clip${if (clips != 1) "s" else ""} in the playlist will not be imported.", color = Zk.warn, fontSize = 12.sp)
+            if (p.warnings.isNotEmpty()) Text("Careful: " + p.warnings.joinToString("; "), color = Zk.warn, fontSize = 11.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().clickable { useTempo = !useTempo }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(useTempo, { useTempo = it }); Text("Use the project's tempo, time signatures and markers", fontSize = 13.sp) }
+            Spacer(Modifier.height(6.dp))
+            Text("Every channel that has notes becomes a Zedok Hybrid instrument track with the channel's name (plugins and presets of FL Studio cannot be carried over: choose your own sound), with its patterns and the playlist's pattern blocks. Mixer, automation and audio clips are not imported. This clears the undo history.", color = Zk.dim, fontSize = 11.sp)
+        }
+    }, confirmButton = { TextButton({ vm.applyFlpImport(useTempo) }) { Text("Import") } }, dismissButton = { TextButton({ vm.cancelFlpImport() }) { Text("Cancel") } })
+}

@@ -89,4 +89,44 @@ class FlpTest {
         val f = File("build/flp-sample.flp"); f.parentFile.mkdirs(); f.writeBytes(Flp.write(song()))
         assertTrue(f.length() > 30000)
     }
+
+    // ---------------------------------------------------------------- reading
+    @Test fun whatIsWrittenIsReadBack() {
+        val r = Flp.read(Flp.write(song()))
+        assertEquals(96, r.ppq); assertEquals(123.456, r.bpm, 1e-9); assertEquals("My Song", r.title); assertEquals(3, r.num); assertEquals(4, r.den); assertEquals("20.8.4.2576", r.version)
+        assertEquals(listOf("Lead", "Bass", "Audio 1"), r.channels.map { it.name }); assertEquals(0x112233, r.channels[0].color); assertEquals("C:\\Music\\Song - Audio 1.wav", r.channels[2].sample); assertNull(r.channels[0].sample); assertEquals(listOf(0, 0, 4), r.channels.map { it.type })
+        assertEquals(listOf("Verse", "Empty"), r.patterns.map { it.name }); assertEquals(0xAA5500, r.patterns[0].color); assertEquals(3, r.patterns[0].notes.size)
+        val n = r.patterns[0].notes; assertEquals(listOf(60, 36, 64), n.map { it.key }); assertEquals(listOf(0L, 96L, 96L), n.map { it.start }); assertEquals(listOf(96L, 48L, 96L), n.map { it.length }); assertEquals(listOf(100, 80, 127), n.map { it.velocity }); assertEquals(listOf(false, true, false), n.map { it.slide }); assertEquals(10, n[1].pan)
+        val a = r.arrangement!!; assertEquals(3, a.items.size)
+        assertEquals(listOf(1 to 0, 1 to 0, null), a.items.map { if (it.pattern != null) it.pattern to it.row else null }.let { l -> listOf(l[0], l[2], null) }.let { listOf(it[0], it[1], null) })
+        val clip = a.items.single { it.channel != null }; assertEquals(2, clip.channel); assertEquals(2, clip.row); assertEquals(1536L, clip.length)
+        assertEquals(listOf(96L, 384L), a.markers.map { it.tick }); assertEquals(listOf(false, true), a.markers.map { it.isSignature }); assertEquals(3 to 4, a.markers[1].sig); assertEquals("Verse start", a.markers[0].name)
+    }
+    @Test fun brokenFilesAreRefusedWithAMessage() {
+        val good = Flp.write(song())
+        val presetHeader = good.copyOf().also { it[8] = 48 }   // format 48 = a channel preset
+        for ((bytes, word) in listOf(ByteArray(0) to "FLhd", "hello world, this is not a project".toByteArray() to "FLhd", presetHeader to "not a project", good.copyOf().also { it[12] = 100 } to "timebase", ByteArray(Flp.MAX_BYTES + 1) to "64 MB")) {
+            try { Flp.read(bytes); fail("should be refused: $word") } catch (e: IllegalArgumentException) { assertTrue(e.message, e.message!!.contains(word)) }
+        }
+    }
+    @Test fun truncatedAndCorruptedFilesNeverCrash() {
+        val good = Flp.write(song()); val rnd = java.util.Random(11)
+        for (len in 0 until good.size step 97) try { Flp.read(good.copyOf(len)) } catch (e: IllegalArgumentException) { }
+        repeat(400) { val b = good.copyOf(); repeat(8) { b[22 + rnd.nextInt(b.size - 22)] = rnd.nextInt(256).toByte() }; try { Flp.read(b) } catch (e: IllegalArgumentException) { } }
+    }
+    /** Only when ZEDOK_REAL_FLP points to a project written by FL Studio (the PyFLP test project is one): checked against the values an independent parser (PyFLP) gives for it. */
+    @Test fun aRealFlStudioProject() {
+        val path = System.getenv("ZEDOK_REAL_FLP") ?: return
+        val r = Flp.read(File(path).readBytes())
+        assertEquals(96, r.ppq); assertEquals(69.42, r.bpm, 1e-9); assertEquals("PyFLP Test FLP", r.title); assertEquals("20.8.4.2576", r.version); assertEquals(4, r.num); assertEquals(4, r.den)
+        assertEquals(19, r.channels.size); assertEquals(listOf("BooBass", "Instrument track", "Layer", "Sampler"), r.channels.take(4).map { it.name }); assertEquals(listOf(2, 0, 3, 0), r.channels.take(4).map { it.type })
+        assertEquals("%FLStudioFactoryData%\\Data\\Patches\\Packs\\Drums\\Kicks\\22in Kick.wav", r.channels[11].sample); assertEquals("22in Kick", r.channels[11].name)
+        assertEquals(listOf(1, 2, 3, 4, 5), r.patterns.map { it.id }); assertEquals(listOf("Default", "Colored", "MIDI", "Timemarkers", "Selected"), r.patterns.map { it.name }); assertEquals(48, r.patterns[2].notes.size)
+        assertEquals(60, r.patterns[2].notes[0].key); assertEquals(9, r.patterns[2].notes[0].channel); assertEquals(0L, r.patterns[2].notes[0].start)
+        assertEquals(2, r.arrangements.size); assertEquals("Just tracks", r.arrangements[0].name); assertEquals(22, r.arrangements[0].items.size); assertEquals(0, r.arrangements[0].markers.size)
+        // PyFLP lists 11 markers in the second arrangement; 4 are plain text markers or time signatures, the others are FL Studio's special markers (not imported)
+        val mk = r.arrangements[1].markers; assertEquals("Just timemarkers", r.arrangements[1].name)
+        assertEquals(listOf(384L, 768L, 1152L, 1920L), mk.map { it.tick }); assertEquals(listOf("2/8", "4/4", "3rd bar", "Selection Ends"), mk.map { it.name }); assertEquals(listOf(true, true, false, false), mk.map { it.isSignature }); assertEquals(2 to 8, mk[0].sig)
+        assertEquals(22, r.arrangement!!.items.size); assertTrue(r.arrangement!!.items.any { it.pattern == 3 }); println("real file: ${r.warnings}")
+    }
 }

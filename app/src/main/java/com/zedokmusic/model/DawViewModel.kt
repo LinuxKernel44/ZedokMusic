@@ -1645,6 +1645,86 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- export ----------
+    // ---------- FL Studio projects ----------
+    /** An FL Studio project read and waiting for the user's choices (see [applyFlpImport]). */
+    var flpPending by mutableStateOf<Flp.Project?>(null); private set
+    var flpPendingName by mutableStateOf("")
+    fun cancelFlpImport() { flpPending = null }
+    fun pickFlp(uri: android.net.Uri) {
+        Thread {
+            val cr = getApplication<Application>().contentResolver
+            val name = cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "project.flp"
+            val result = try {
+                val bytes = cr.openInputStream(uri)?.use { inp ->
+                    val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(65536); var total = 0
+                    while (total <= Flp.MAX_BYTES) { val n = inp.read(buf, 0, minOf(buf.size, Flp.MAX_BYTES + 1 - total)); if (n < 0) break; out.write(buf, 0, n); total += n }
+                    out.toByteArray()
+                } ?: error("cannot read the file"); Result.success(Flp.read(bytes))
+            } catch (ex: Throwable) { Result.failure(ex) }
+            viewModelScope.launch { result.onSuccess { flpPending = it; flpPendingName = name.removeSuffix(".flp") }.onFailure { message = "Could not import the FL Studio project: ${it.message}" } }
+        }.start()
+    }
+    /**
+     * Brings the pending FL Studio project into this one: a Zedok Hybrid instrument track for every channel that has notes (named like the channel; the instrument itself is not carried over), its patterns with their notes
+     * and the playlist's pattern blocks. [useTempo] also replaces the tempo, the time signature changes and the markers. Audio clips and automation of the playlist are not imported. Clears the undo history.
+     */
+    fun applyFlpImport(useTempo: Boolean) {
+        val pr = flpPending ?: return; flpPending = null
+        clearHistory()
+        val warn = ArrayList<String>(pr.warnings); val ppq = pr.ppq.toDouble(); val arr = pr.arrangement
+        if (useTempo) {
+            tempoChanges.clear(); sigChanges.clear(); markers.clear()
+            val old = bpm; bpm = pr.bpm.toFloat().coerceIn(30f, 300f); rebuildTempo(true); if (old == bpm) e.setTempo(bpm.toDouble())
+            if (pr.num != 4 || pr.den != 4) warn.add("the project starts in ${pr.num}/${pr.den}: the first bar stays 4/4 here")
+            val sg = java.util.TreeMap<Int, Pair<Int, Int>>()
+            for (m in arr?.markers.orEmpty()) {
+                val beat = (Math.round(m.tick / ppq * 4.0) / 4.0).toFloat()
+                if (m.isSignature) { val sig = m.sig ?: continue; val b = Math.round(m.tick / ppq).toInt(); if (b > 0) sg[b] = sig.first.coerceIn(1, 32) to sig.second else warn.add("a time signature at the very start (${sig.first}/${sig.second}) is not applied") }
+                else markers.add(MarkerM(beat, m.name.ifBlank { "Marker" }.take(40)))
+            }
+            for ((b, v) in sg) sigChanges.add(SigPoint(b.toFloat(), v.first, v.second))
+        }
+        val hybrid = nativePlugins().firstOrNull { it.path == PluginHost.NATIVE_PREFIX + "hybrid" }
+        val chanByIdx = pr.channels.associateBy { it.index }
+        val used = pr.patterns.flatMap { p -> p.notes.map { it.channel } }.toSortedSet()
+        val trackOf = LinkedHashMap<Int, TrackM>()
+        for (idx in used) {
+            val info = hybrid ?: break
+            val before = tracks.size; addInstrument(info); if (tracks.size == before) { warn.add("track limit reached: some channels were not imported"); break }
+            val t = tracks.last(); renameTrack(t, (chanByIdx[idx]?.name ?: "Channel ${idx + 1}").ifBlank { "Channel ${idx + 1}" }.take(40)); trackOf[idx] = t
+        }
+        val skipped = pr.channels.filter { it.index !in trackOf && it.type != 5 && it.sample == null && it.index in used }.size
+        if (skipped > 0) warn.add("$skipped channel(s) could not be imported")
+        fun note(n: Flp.RNote): NoteM = NoteM(n.key.coerceIn(0, 127), (n.start / ppq).toFloat(), (maxOf(1L, n.length) / ppq).toFloat(), n.velocity.coerceIn(1, 127),
+            pan = ((n.pan - 64) * 127.0 / 63).roundToInt().coerceIn(-127, 127), cutoff = (n.modX - 128).coerceIn(-127, 127), res = (n.modY - 128).coerceIn(-127, 127),
+            fine = ((n.fine - 120) * 127.0 / 120).roundToInt().coerceIn(-127, 127), release = ((n.release - 64) * 127.0 / 63).roundToInt().coerceIn(-127, 127), slide = n.slide)
+        val made = LinkedHashMap<Int, PatternM>()
+        val items = arr?.items.orEmpty()
+        for (fp in pr.patterns) {
+            val has = fp.notes.any { it.channel in trackOf }
+            if (!has && items.none { it.pattern == fp.id }) continue
+            val pm = PatternM(++patternCounter, fp.name.ifBlank { "Pattern ${fp.id}" }.take(40), androidx.compose.ui.graphics.Color(0xFF000000.toInt() or fp.color)); patterns.add(pm)
+            for ((idx, t) in trackOf) { val ns = fp.notes.filter { it.channel == idx }.map(::note); if (ns.isNotEmpty()) pm.stored[t.id] = ns }
+            made[fp.id] = pm
+        }
+        // the playlist: the pattern blocks, rows packed under the ones that exist; without a playlist the patterns that have notes are laid end to end
+        val baseRow = (playlist.maxOfOrNull { it.row } ?: -1) + 1
+        val blocks = items.filter { it.pattern != null && made.containsKey(it.pattern) }
+        var placed = 0
+        if (blocks.isNotEmpty()) {
+            val rowMap = blocks.map { it.row }.distinct().sorted().withIndex().associate { it.value to it.index }
+            for (b in blocks.sortedBy { it.start }) { playlist.add(PatternClipM(made.getValue(b.pattern!!), (b.start / ppq).toFloat(), (maxOf(1L, b.length) / ppq).toFloat(), baseRow + rowMap.getValue(b.row))); placed++ }
+        } else {
+            var at = 0f
+            for (pm in made.values) { if (pm.stored.isEmpty()) continue; playlist.add(PatternClipM(pm, at, null, baseRow)); at += patternLength(pm); placed++ }
+        }
+        val audioClips = items.count { it.channel != null }
+        if (audioClips > 0) warn.add("$audioClips audio or automation clip(s) of the playlist are not imported")
+        syncAllNotes(); dirty = true
+        val total = made.values.sumOf { p -> p.stored.values.sumOf { it.size } }
+        message = "FL Studio project imported: ${trackOf.size} track${if (trackOf.size != 1) "s" else ""}, ${made.size} pattern${if (made.size != 1) "s" else ""}, $total notes, $placed playlist block${if (placed != 1) "s" else ""}" + (if (useTempo) ", tempo and time signatures" else "") + (if (warn.isNotEmpty()) ". " + warn.joinToString("; ") else ".")
+    }
+
     // ---------- project zip ----------
     /** Saves the project and writes it as one zip (project file, Samples, Presets, Kits, Banks) in its Exports folder, to carry it to a PC or another phone. */
     fun exportProjectZip() {

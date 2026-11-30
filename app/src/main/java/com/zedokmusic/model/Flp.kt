@@ -141,6 +141,113 @@ object Flp {
         fun bytes(): ByteArray = o.toByteArray()
     }
 
+    // ------------------------------------------------------------------ reading
+    const val MAX_BYTES = 64 * 1024 * 1024
+    private const val MAX_EVENTS = 4_000_000
+
+    class RChan(val index: Int, val type: Int, val name: String, val color: Int, val sample: String?)
+    class RNote(val channel: Int, val key: Int, val start: Long, val length: Long, val velocity: Int, val pan: Int, val modX: Int, val modY: Int, val fine: Int, val release: Int, val slide: Boolean)
+    class RPattern(val id: Int, var name: String, var color: Int, val notes: ArrayList<RNote> = ArrayList())
+    class RItem(val pattern: Int?, val channel: Int?, val start: Long, val length: Long, val row: Int)
+    class RMarker(val tick: Long, var name: String, var sig: Pair<Int, Int>?, val isSignature: Boolean)
+    class RArrangement(val index: Int, var name: String) { val items = ArrayList<RItem>(); val markers = ArrayList<RMarker>() }
+    class Project(val version: String, val ppq: Int, val bpm: Double, val title: String, val num: Int, val den: Int, val channels: List<RChan>, val patterns: List<RPattern>, val arrangements: List<RArrangement>, val currentArrangement: Int, val warnings: List<String>) {
+        /** The arrangement to import: the one the project had selected if it has anything in it, else the one with the most items. */
+        val arrangement: RArrangement? get() = arrangements.getOrNull(currentArrangement)?.takeIf { it.items.isNotEmpty() } ?: arrangements.maxByOrNull { it.items.size }
+    }
+
+    /** Reads an .flp project. Throws [IllegalArgumentException] with a message the user can read when the file is not a usable FL Studio project. Notes with their time, the patterns, the channels with names and colors, the playlist, markers, tempo and time signature are read; everything else (plugins, mixer, automation) is skipped. */
+    fun read(d: ByteArray): Project {
+        require(d.size <= MAX_BYTES) { "the file is larger than 64 MB" }
+        require(d.size >= 22 && String(d, 0, 4, Charsets.ISO_8859_1) == "FLhd") { "not an FL Studio file (no FLhd header)" }
+        fun u16(p: Int) = (d[p].toInt() and 255) or ((d[p + 1].toInt() and 255) shl 8)
+        fun u32(p: Int): Long = (u16(p).toLong()) or (u16(p + 2).toLong() shl 16)
+        require(u32(4) == 6L) { "the FL Studio header is damaged" }
+        val format = u16(8).toShort().toInt(); val ppq = u16(12)
+        require(format == 0) { "this is an FL Studio " + (when (format) { 16 -> "score"; 32 -> "automation"; 48 -> "channel preset"; 64, 80, 96 -> "plugin preset"; 112 -> "mixer insert preset"; else -> "file of type $format" }) + " file, not a project" }
+        require(ppq in VALID_PPQ) { "the file's timebase ($ppq ticks per beat) is not one FL Studio uses" }
+        require(String(d, 14, 4, Charsets.ISO_8859_1) == "FLdt") { "the FL Studio data chunk is missing" }
+        val size = u32(18); var p = 22; val end = minOf(d.size.toLong(), 22L + size).toInt()
+        val warnings = ArrayList<String>(); if (22L + size != d.size.toLong()) warnings.add("the file's size does not match its header (damaged or cut short)")
+
+        var version = ""; var unicode = true; var bpm = 120.0; var title = ""; var num = 4; var den = 4; var currentArr = 0
+        val chans = ArrayList<RChan>(); val patterns = LinkedHashMap<Int, RPattern>(); val arrs = ArrayList<RArrangement>()
+        var curPat: RPattern? = null; var arr: RArrangement? = null; var markerSkip = true
+        // the channel being read
+        var chIdx = -1; var chType = 0; var chName: String? = null; var chName2: String? = null; var chColor = 0x808080; var chSample: String? = null
+        fun closeChannel() {
+            if (chIdx >= 0) chans.add(RChan(chIdx, chType, chName ?: chName2 ?: "Channel ${chIdx + 1}", chColor, chSample))
+            chIdx = -1; chType = 0; chName = null; chName2 = null; chColor = 0x808080; chSample = null
+        }
+        fun text(b: ByteArray): String = if (unicode) String(b, Charsets.UTF_16LE).substringBefore('\u0000') else String(b, Charsets.ISO_8859_1).substringBefore('\u0000')
+        fun colorOf(v: Long): Int = ((v and 255).toInt() shl 16) or (v shr 8 and 255).toInt().shl(8) or (v shr 16 and 255).toInt()   // R, G, B bytes -> 0xRRGGBB
+        fun arrangement(): RArrangement { if (arr == null) { arr = RArrangement(arrs.size, "Arrangement").also { arrs.add(it) } }; return arr!! }
+        var events = 0
+        while (p < end) {
+            require(++events <= MAX_EVENTS) { "the file has too many events" }
+            val id = d[p++].toInt() and 255
+            val n: Int
+            if (id < 64) n = 1 else if (id < 128) n = 2 else if (id < 192) n = 4 else {
+                var len = 0L; var shift = 0
+                while (true) { if (p >= end) throw IllegalArgumentException("the file ends in the middle of an event"); val c = d[p++].toInt() and 255; len = len or ((c and 127).toLong() shl shift); shift += 7; if (c and 128 == 0) break; if (shift > 28) throw IllegalArgumentException("a size in the file is damaged") }
+                require(len <= end - p) { "an event is larger than the rest of the file" }; n = len.toInt()
+            }
+            require(p + n <= end) { "the file ends in the middle of an event" }
+            val v = d.copyOfRange(p, p + n); p += n
+            fun num32(): Long { var r = 0L; for (i in v.indices.reversed()) r = (r shl 8) or (v[i].toLong() and 255); return r }
+            when (id) {
+                199 -> { version = String(v, Charsets.ISO_8859_1).substringBefore('\u0000'); val m = Regex("^(\\d+)\\.(\\d+)").find(version); if (m != null) { val a = m.groupValues[1].toInt(); val b = m.groupValues[2].toInt(); unicode = a > 11 || (a == 11 && b >= 5) } }
+                156 -> bpm = num32() / 1000.0
+                66 -> if (bpm == 120.0 && v.size == 2) bpm = num32().toDouble()
+                194 -> title = text(v)
+                17 -> if (v.size == 1) num = v[0].toInt() and 255
+                18 -> if (v.size == 1) den = v[0].toInt() and 255
+                100 -> currentArr = num32().toInt()
+                64 -> { closeChannel(); chIdx = num32().toInt(); curPat = null }
+                21 -> if (chIdx >= 0) chType = v[0].toInt() and 255
+                203 -> if (chIdx >= 0) chName = text(v)
+                192 -> if (chIdx >= 0) chName2 = text(v)
+                128 -> if (chIdx >= 0 && v.size == 4) chColor = colorOf(num32())
+                196 -> if (chIdx >= 0) chSample = text(v)
+                65 -> { closeChannel(); val pid = num32().toInt(); curPat = patterns.getOrPut(pid) { RPattern(pid, "Pattern $pid", 0x808080) } }
+                193 -> curPat?.name = text(v)
+                150 -> curPat?.color = colorOf(num32())
+                224 -> curPat?.let { pat ->
+                    if (v.size % 24 != 0) warnings.add("pattern ${pat.id}: the note list is cut short")
+                    var q = 0
+                    while (q + 24 <= v.size) {
+                        fun w(o: Int) = (v[q + o].toInt() and 255) or ((v[q + o + 1].toInt() and 255) shl 8)
+                        fun l(o: Int) = (w(o).toLong() or (w(o + 2).toLong() shl 16))
+                        pat.notes.add(RNote(w(6), w(12), l(0), l(8), v[q + 21].toInt() and 255, v[q + 20].toInt() and 255, v[q + 22].toInt() and 255, v[q + 23].toInt() and 255, v[q + 16].toInt() and 255, v[q + 18].toInt() and 255, (w(4) and 8) != 0))
+                        q += 24
+                    }
+                }
+                99 -> { closeChannel(); arr = RArrangement(arrs.size, "Arrangement ${arrs.size + 1}").also { arrs.add(it) } }
+                241 -> arrangement().name = text(v)
+                233 -> { closeChannel(); val a = arrangement(); val sz = if (v.size % 60 == 0 && v.size > 0 && v.size % 32 != 0) 60 else 32
+                    if (v.size % sz != 0) warnings.add("the playlist is cut short")
+                    var q = 0
+                    while (q + sz <= v.size) {
+                        fun w(o: Int) = (v[q + o].toInt() and 255) or ((v[q + o + 1].toInt() and 255) shl 8)
+                        fun l(o: Int) = (w(o).toLong() or (w(o + 2).toLong() shl 16))
+                        val base = w(4); val idx = w(6); val rv = w(12)
+                        a.items.add(RItem(if (idx > base) idx - base else null, if (idx <= base) idx else null, l(0), l(8), (MAX_TRACKS - 1 - rv).coerceIn(0, MAX_TRACKS - 1)))
+                        q += sz
+                    }
+                }
+                148 -> { closeChannel(); val x = num32(); val kind = (x shr 24).toInt()   // 0: a text marker, 8: a time signature; other kinds (loop, selection, punch...) are not imported; before any arrangement these are a pattern's own markers
+                    markerSkip = arr == null || (kind != 0 && kind != 8)
+                    if (!markerSkip) arr!!.markers.add(RMarker(x and 0xFFFFFF, "", null, kind == 8)) }
+                33 -> if (!markerSkip) arr?.markers?.lastOrNull()?.let { m -> m.sig = (v[0].toInt() and 255) to (m.sig?.second ?: 4) }
+                34 -> if (!markerSkip) arr?.markers?.lastOrNull()?.let { m -> m.sig = (m.sig?.first ?: 4) to (v[0].toInt() and 255) }
+                205 -> if (!markerSkip) arr?.markers?.lastOrNull()?.name = text(v)
+            }
+        }
+        closeChannel()
+        require(chans.isNotEmpty() || patterns.isNotEmpty() || arrs.isNotEmpty()) { "the file has no channels, patterns or playlist" }
+        return Project(version, ppq, bpm.coerceIn(10.0, 999.0), title, num.coerceIn(1, 32), den.coerceIn(1, 32), chans, patterns.values.sortedBy { it.id }, arrs, currentArr, warnings)
+    }
+
     // ---- default values FL Studio 20.8.4 writes for a default channel (read from files it wrote) ----
     private val SAMPLER = listOf<Pair<Int, String>>(
         21 to "00",
