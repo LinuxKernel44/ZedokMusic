@@ -26,6 +26,8 @@ class ProjectStore(val workspace: File) {
     fun presets(name: String) = File(dir(name), "Presets")
     /** Drum kits used by the project: every file of a kit that was imported (with the Storage Access Framework) is copied here. */
     fun kits(name: String) = File(dir(name), "Kits")
+    /** Sound banks (SFZ folders, ...) imported for Zedok Bank: each one is copied as a whole folder, so its samples stay next to the .sfz. */
+    fun banks(name: String) = File(dir(name), "Banks")
     fun backups(name: String) = File(dir(name), "Backup")
 
     /** Makes a file-system-safe project name (letters, digits, spaces and . _ - ( ) +). */

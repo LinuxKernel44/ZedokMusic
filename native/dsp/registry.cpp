@@ -7,6 +7,8 @@
 #include "grain.h"
 #include "sampler.h"
 #include "piano.h"
+#include "bank.h"
+#include "bank_load.h"
 namespace zdsp {
 Processor* createProcessor(const std::string& id) {
     if (id == "hybrid") return new Hybrid();
@@ -17,6 +19,7 @@ Processor* createProcessor(const std::string& id) {
     if (id == "grain") return new Grain();
     if (id == "sampler") return new Sampler();
     if (id == "piano") return new Piano();
+    if (id == "bank") return new BankPlayer();
     return nullptr;
 }
 const std::vector<PluginDesc>& pluginList() {
@@ -25,6 +28,7 @@ const std::vector<PluginDesc>& pluginList() {
         {"grain", "Zedok Grain", true, "Granular synthesizer for your samples and built-in textures"},
         {"sampler", "Zedok Sampler", true, "Sampler with loops, slices, time-stretch, envelopes and filter"},
         {"piano", "Zedok Piano", true, "Sampled concert grand with pedal, string resonance, tuning and tone controls"},
+        {"bank", "Zedok Bank", true, "Plays sound banks: SFZ now (SoundFont and Decent Sampler next), with key / velocity layers, loops and envelopes"},
         {"drums", "Zedok Drums", true, "16-pad synthesized drum machine"},
         {"space", "Zedok Space", false, "Reverb and tempo-synced delay"},
         {"color", "Zedok Color", false, "Chorus, flanger, phaser, saturation and bit crusher"},

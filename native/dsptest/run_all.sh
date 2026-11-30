@@ -16,4 +16,5 @@ g++ -std=c++17 -O2 t_pitch.cpp -o /tmp/zpitch && /tmp/zpitch
 g++ -std=c++17 -O2 t_lfo.cpp -o /tmp/zlfo && /tmp/zlfo
 g++ -std=c++17 -O2 t_curve.cpp -o /tmp/zcurve && /tmp/zcurve
 g++ -std=c++17 -O2 -fsanitize=address,undefined t_formula.cpp -o /tmp/zformula && /tmp/zformula
+g++ -std=c++17 -O2 -fsanitize=address,undefined -pthread t_bank.cpp ../../app/src/main/cpp/wav.cpp -o /tmp/zbankt && /tmp/zbankt
 ../presets/build.sh

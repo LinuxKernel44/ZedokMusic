@@ -1282,11 +1282,18 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     /** Re-applies saved values once the plugin is up (matching by name, so a plugin update that shifts indices stays safe). */
+    /** A saved bank path that no longer exists (the project was moved or copied) is looked up again in this project's Banks folder. */
+    private fun relocateBank(key: String, path: String): String {
+        if (key != "bank" || path.isBlank() || File(path).exists()) return path
+        val k = path.replace('\\', '/').indexOf("/Banks/"); val root = store?.banks(projectName) ?: return path
+        if (k >= 0) { val f = File(root, path.substring(k + 7)); if (f.exists()) return f.absolutePath }
+        return path
+    }
     private fun applyPending(t: TrackM) {
         try { applyPendingInner(t) } finally { if (autoPlaces.any { it.clip.track === t }) syncAutoClips() }   // the lanes that automation clips drive exist once the plugin is up
     }
     private fun applyPendingInner(t: TrackM) {
-        pendingStates.remove(t.id)?.let { (preset, st) -> t.presetName = preset; st.forEach { (k, x) -> t.states[k] = x; sendPluginState(t, k, x) } }
+        pendingStates.remove(t.id)?.let { (preset, st) -> t.presetName = preset; st.forEach { (k0, x0) -> val x = relocateBank(k0, x0); t.states[k0] = x; sendPluginState(t, k0, x) } }
         val lanes = pendingLanes.remove(t.id)
         val pending = pendingParams.remove(t.id)
         if (lanes == null && pending == null) return
@@ -1509,6 +1516,55 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     fun sharedSamples(): List<File> { samplesVersion; return wavs(workspace?.let { File(it, "Samples") }) }
 
     /** Copies the chosen files into this project's Samples folder (the originals are left where they are). */
+    /** Banks the project already has: every .sfz found under its Banks folder (relative path -> file). */
+    fun projectBanks(): List<File> = store?.banks(projectName)?.walkTopDown()?.filter { it.isFile && it.extension.equals("sfz", true) }?.sortedBy { it.path }?.toList() ?: emptyList()
+    var bankImporting by mutableStateOf("")
+    /** Copies the folder the user picked (the .sfz files and their samples) into the project's Banks folder, then loads the first .sfz found (or [onMany] gets the list when there are several). */
+    fun importBankFolder(t: TrackM, tree: android.net.Uri, onMany: (List<File>) -> Unit) {
+        val root = store?.banks(projectName) ?: run { message = "No workspace folder."; return }
+        bankImporting = "Copying the bank…"
+        Thread {
+            var files = 0; var err: String? = null; var target: File? = null
+            try {
+                val doc = androidx.documentfile.provider.DocumentFile.fromTreeUri(getApplication(), tree) ?: error("cannot read that folder")
+                val name = (doc.name ?: "Bank").replace(Regex("[^A-Za-z0-9 _.()+-]"), "_").take(60)
+                var dst = File(root, name); var k = 2; while (dst.exists()) dst = File(root, "$name ($k)").also { k++ }
+                val cr = getApplication<Application>().contentResolver
+                var bytes = 0L
+                fun copy(d: androidx.documentfile.provider.DocumentFile, to: File, depth: Int) {
+                    if (depth > 6) return; to.mkdirs()
+                    for (c in d.listFiles()) {
+                        val n = (c.name ?: continue).replace(Regex("[^A-Za-z0-9 _.()+\\-]"), "_")
+                        if (c.isDirectory) copy(c, File(to, n), depth + 1)
+                        else { val ext = n.substringAfterLast('.', "").lowercase(); if (ext !in setOf("sfz", "wav", "txt")) continue
+                            if (bytes > 1_500_000_000L) error("the folder is larger than 1.5 GB")
+                            cr.openInputStream(c.uri)?.use { i -> File(to, n).outputStream().use { o -> bytes += i.copyTo(o, 1 shl 20) } }; files++ }
+                    }
+                }
+                copy(doc, dst, 0)
+                val sfz = dst.walkTopDown().filter { it.isFile && it.extension.equals("sfz", true) }.sortedBy { it.path }.toList()
+                if (sfz.isEmpty()) { dst.deleteRecursively(); error("no .sfz file in that folder") }
+                target = sfz.first(); if (sfz.size > 1) { viewModelScope.launch { onMany(sfz) } }
+            } catch (ex: Exception) { err = ex.message ?: "failed" }
+            viewModelScope.launch {
+                bankImporting = ""
+                if (err != null) message = "Could not import the bank: $err" else target?.let { f -> loadBank(t, f) }
+            }
+        }.start()
+    }
+    /** Loads a .sfz into a Zedok Bank track; says what happened (the plugin reports what it could not read). */
+    fun loadBank(t: TrackM, f: File) {
+        bankImporting = "Loading ${f.name}…"
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            e.setPluginState(t.id, "bank", f.absolutePath)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                bankImporting = ""; t.states["bank"] = if (e.getPluginState(t.id, "bank") == f.absolutePath) f.absolutePath else (t.states["bank"] ?: ""); dirty = true
+                val info = e.getPluginState(t.id, "bankinfo")
+                if (e.getPluginState(t.id, "bank") != f.absolutePath) message = "Could not load ${f.name}: $info" else bankInfoTick++
+            }
+        }
+    }
+    var bankInfoTick by mutableIntStateOf(0)
     fun importSamples(uris: List<android.net.Uri>) {
         val dir = projectSamplesDir() ?: run { message = "No workspace folder."; return }
         Thread {
@@ -1899,6 +1955,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     internal fun markDirty() { dirty = true }
     internal fun bumpParams() { paramsRevision++ }
     fun pluginState(t: TrackM, key: String) = e.getPluginState(t.id, key)
+    fun pluginTelemetry(t: TrackM, what: Int): FloatArray = e.pluginTelemetry(t.id, what)
     fun setPluginState(t: TrackM, key: String, value: String) { e.setPluginState(t.id, key, value); t.states[key] = value; dirty = true }
 
     // ---------- plugin presets (per project) ----------
