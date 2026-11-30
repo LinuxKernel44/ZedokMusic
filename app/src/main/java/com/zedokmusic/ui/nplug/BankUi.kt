@@ -31,14 +31,21 @@ fun BankScreen(ps: PluginState) {
     var choose by remember { mutableStateOf<List<File>?>(null) }
     var list by remember { mutableStateOf(false) }
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) vm.importBankFolder(t, uri) { choose = it } }
+    val sf2Picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.importBankFile(t, uri) }
+    var presets by remember { mutableStateOf(false) }
     val tick = vm.bankInfoTick
     val path = remember(tick, vm.bankImporting) { vm.pluginState(t, "bank") }
     val info = remember(tick, vm.bankImporting) { vm.pluginState(t, "bankinfo") }
     val stats = remember(tick, vm.bankImporting) { vm.pluginTelemetry(t, 0) }
+    val presetNames = remember(tick, vm.bankImporting) { vm.pluginState(t, "bankpresets").split("\n").filter { it.isNotBlank() } }
+    val presetIdx = remember(tick, vm.bankImporting) { vm.pluginState(t, "bankpreset").toIntOrNull() ?: 0 }
     choose?.let { files -> AlertDialog(onDismissRequest = { choose = null }, containerColor = Zk.panel, title = { Text("Which instrument?") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) { Text("This folder has ${files.size} SFZ files. The first one is loaded; tap another to load it instead.", color = Zk.dim, fontSize = 12.sp)
             files.forEach { f -> Text(f.name, color = Zk.text, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().clickable { vm.loadBank(t, f); choose = null }.padding(vertical = 9.dp)) } }
     }, confirmButton = { TextButton({ choose = null }) { Text("Keep the first") } }) }
+    if (presets) AlertDialog(onDismissRequest = { presets = false }, containerColor = Zk.panel, title = { Text("Instrument of the SoundFont") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) { presetNames.forEachIndexed { i, n -> Text(n, color = if (i == presetIdx) BA else Zk.text, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().clickable { vm.setBankPreset(t, i); presets = false }.padding(vertical = 8.dp)) } }
+    }, confirmButton = { TextButton({ presets = false }) { Text("Close") } })
     if (list) { val banks = vm.projectBanks()
         AlertDialog(onDismissRequest = { list = false }, containerColor = Zk.panel, title = { Text("Banks of this project") }, text = {
             Column(Modifier.verticalScroll(rememberScrollState())) { if (banks.isEmpty()) Text("No bank imported yet: use Import folder.", color = Zk.dim, fontSize = 13.sp)
@@ -56,11 +63,13 @@ fun BankScreen(ps: PluginState) {
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             LabelButton("Import folder…", false, BA, w = 128.dp) { picker.launch(null) }
+                            LabelButton("Import SoundFont…", false, BA, w = 160.dp) { sf2Picker.launch(arrayOf("*/*")) }
                             LabelButton("This project's banks", false, BA2, w = 170.dp) { list = true }
                         }
+                        if (presetNames.size > 1) { Spacer(Modifier.height(6.dp)); LabelButton((presetNames.getOrNull(presetIdx) ?: "preset") + "  ▾", false, BA2, w = 330.dp) { presets = true } }
                         if (info.isNotBlank()) Text(info, color = Zk.dim, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
                     }
-                    Text("Pick the folder that holds the .sfz file and its WAV samples: the whole folder is copied into the project (Banks), so the project stays self-contained. SFZ is supported now (regions, key and velocity layers, loops, volume envelope, low-pass filter, round robin, groups, release triggers); SoundFont (.sf2) and Decent Sampler are next. Opcodes that are not supported are listed above, never skipped silently. Samples must be WAV files; a bank that needs more than 700 MB is cut at that size.", color = Zk.dim, fontSize = 10.sp)
+                    Text("Pick the folder that holds the .sfz file and its WAV samples: the whole folder is copied into the project (Banks), so the project stays self-contained. SFZ and SoundFont 2 are supported (key and velocity layers, loops, volume envelope, low-pass filter, round robin, groups, release triggers; for a SoundFont you pick the instrument above); Decent Sampler is next. What is not supported (SFZ opcodes, SoundFont modulators) is listed above, never skipped silently. Samples must be WAV files; a bank that needs more than 700 MB is cut at that size.", color = Zk.dim, fontSize = 10.sp)
                 }
                 else -> {
                     Section("Output", BA) { Knobs { PK(ps, "Volume", BA, "Volume"); PK(ps, "Pan", BA, "Pan", bipolar = true); PK(ps, "Transpose", BA, "Transpose", bipolar = true); PK(ps, "Fine", BA, "Fine", bipolar = true); PK(ps, "Velocity Sens", BA, "Velocity") } }

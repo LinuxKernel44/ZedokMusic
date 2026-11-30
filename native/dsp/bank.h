@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -37,10 +38,11 @@ struct Bank {
     std::string name, info;        // info: what was loaded and what was ignored, shown to the user
     std::vector<BankZone> zones;
     double megabytes = 0;
+    std::vector<std::string> presets; int preset = 0;   // banks that hold several instruments (SoundFont): their names and the one loaded
 };
 
 /** Reads a bank file (.sfz now) and its samples; defined in bank_load.h. Null with [err] on failure. */
-std::shared_ptr<Bank> loadBankFile(const std::string& path, std::string& err);
+std::shared_ptr<Bank> loadBankFile(const std::string& path, int preset, std::string& err);
 
 class BankPlayer : public Processor {
 public:
@@ -70,14 +72,22 @@ public:
     std::shared_ptr<const Bank> bank() const { return std::atomic_load(&bank_); }
     // state "bank" = path of the bank file (loading happens here, on the thread that sets the state, never on the audio thread); "bankinfo" (read only) says what was loaded and what was not supported
     bool setState(const std::string& key, const std::string& value) override {
+        if (key == "bankpreset") { const int p = std::atoi(value.c_str()); if (p == preset_) return true; preset_ = std::max(0, p); if (path_.empty()) return true; return load(path_); }
         if (key != "bank") return false;
         if (value.empty()) { setBank(nullptr, ""); info_ = ""; return true; }
-        std::string err; auto b = loadBankFile(value, err);
-        if (!b) { info_ = err; return false; }
-        info_ = b->info; setBank(std::move(b), value); return true;
+        return load(value);
     }
-    std::string getState(const std::string& key) const override { return key == "bank" ? path_ : key == "bankinfo" ? info_ : ""; }
-    std::vector<std::string> stateKeys() const override { return {"bank"}; }
+    bool load(const std::string& path) {
+        std::string err; auto b = loadBankFile(path, preset_, err);
+        if (!b) { info_ = err; return false; }
+        info_ = b->info; presets_ = b->presets; setBank(std::move(b), path); return true;
+    }
+    std::string getState(const std::string& key) const override {
+        if (key == "bank") return path_; if (key == "bankinfo") return info_; if (key == "bankpreset") return std::to_string(preset_);
+        if (key == "bankpresets") { std::string s; for (size_t i = 0; i < presets_.size(); i++) { if (i) s += "\n"; s += presets_[i]; } return s; }
+        return "";
+    }
+    std::vector<std::string> stateKeys() const override { return {"bank", "bankpreset"}; }
     int telemetry(int what, float* out, int cap) override {
         auto b = std::atomic_load(&bank_); if (!b || cap < 2 || what != 0) return 0;
         out[0] = (float)b->zones.size(); out[1] = (float)b->megabytes; return 2;
@@ -109,7 +119,7 @@ private:
     };
     struct Held { bool on = false; int vel = 0; };
     Voice voices_[kVoices]; Held held_[128]; uint64_t age_ = 0; int rr_[128] = {}; uint32_t rnd_ = 12345u;
-    std::shared_ptr<const Bank> bank_, cur_, keep_[3]; int keepW_ = 0; std::string path_, info_;
+    std::shared_ptr<const Bank> bank_, cur_, keep_[3]; int keepW_ = 0; std::string path_, info_; int preset_ = 0; std::vector<std::string> presets_;
 
     float rand01() { rnd_ = rnd_ * 1664525u + 1013904223u; return (float)(rnd_ >> 8) / 16777216.f; }
     void handle(const ZkEvent& e) {

@@ -1531,7 +1531,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Copies the chosen files into this project's Samples folder (the originals are left where they are). */
     /** Banks the project already has: every .sfz found under its Banks folder (relative path -> file). */
-    fun projectBanks(): List<File> = store?.banks(projectName)?.walkTopDown()?.filter { it.isFile && it.extension.equals("sfz", true) }?.sortedBy { it.path }?.toList() ?: emptyList()
+    fun projectBanks(): List<File> = store?.banks(projectName)?.walkTopDown()?.filter { it.isFile && (it.extension.equals("sfz", true) || it.extension.equals("sf2", true)) }?.sortedBy { it.path }?.toList() ?: emptyList()
     var bankImporting by mutableStateOf("")
     /** Copies the folder the user picked (the .sfz files and their samples) into the project's Banks folder, then loads the first .sfz found (or [onMany] gets the list when there are several). */
     fun importBankFolder(t: TrackM, tree: android.net.Uri, onMany: (List<File>) -> Unit) {
@@ -1550,14 +1550,14 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
                     for (c in d.listFiles()) {
                         val n = (c.name ?: continue).replace(Regex("[^A-Za-z0-9 _.()+\\-]"), "_")
                         if (c.isDirectory) copy(c, File(to, n), depth + 1)
-                        else { val ext = n.substringAfterLast('.', "").lowercase(); if (ext !in setOf("sfz", "wav", "txt")) continue
+                        else { val ext = n.substringAfterLast('.', "").lowercase(); if (ext !in setOf("sfz", "sf2", "wav", "txt")) continue
                             if (bytes > 1_500_000_000L) error("the folder is larger than 1.5 GB")
                             cr.openInputStream(c.uri)?.use { i -> File(to, n).outputStream().use { o -> bytes += i.copyTo(o, 1 shl 20) } }; files++ }
                     }
                 }
                 copy(doc, dst, 0)
-                val sfz = dst.walkTopDown().filter { it.isFile && it.extension.equals("sfz", true) }.sortedBy { it.path }.toList()
-                if (sfz.isEmpty()) { dst.deleteRecursively(); error("no .sfz file in that folder") }
+                val sfz = dst.walkTopDown().filter { it.isFile && (it.extension.equals("sfz", true) || it.extension.equals("sf2", true)) }.sortedBy { it.path }.toList()
+                if (sfz.isEmpty()) { dst.deleteRecursively(); error("no .sfz or .sf2 file in that folder") }
                 target = sfz.first(); if (sfz.size > 1) { viewModelScope.launch { onMany(sfz) } }
             } catch (ex: Exception) { err = ex.message ?: "failed" }
             viewModelScope.launch {
@@ -1566,10 +1566,37 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
             }
         }.start()
     }
+    /** Copies one file the user picked (a SoundFont) into the project's Banks folder and loads it. */
+    fun importBankFile(t: TrackM, uri: android.net.Uri) {
+        val root = store?.banks(projectName) ?: run { message = "No workspace folder."; return }
+        bankImporting = "Copying the SoundFont…"
+        Thread {
+            var err: String? = null; var target: File? = null
+            try {
+                val cr = getApplication<Application>().contentResolver
+                val name = (cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "bank.sf2").replace(Regex("[^A-Za-z0-9 _.()+-]"), "_")
+                if (!name.endsWith(".sf2", true)) error("only SoundFont (.sf2) files can be picked here: pick a folder for SFZ")
+                var dir = File(root, name.substringBeforeLast('.')); var k = 2; while (dir.exists()) dir = File(root, name.substringBeforeLast('.') + " ($k)").also { k++ }
+                dir.mkdirs(); val out = File(dir, name)
+                cr.openInputStream(uri)?.use { i -> out.outputStream().use { o -> i.copyTo(o, 1 shl 20) } } ?: error("cannot read the file")
+                target = out
+            } catch (ex: Exception) { err = ex.message ?: "failed" }
+            viewModelScope.launch { bankImporting = ""; if (err != null) message = "Could not import the SoundFont: $err" else target?.let { f -> loadBank(t, f) } }
+        }.start()
+    }
+    /** Chooses the instrument (preset) of a SoundFont already loaded. */
+    fun setBankPreset(t: TrackM, index: Int) {
+        bankImporting = "Loading the preset…"
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            e.setPluginState(t.id, "bankpreset", index.toString())
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { bankImporting = ""; t.states["bankpreset"] = index.toString(); dirty = true; bankInfoTick++ }
+        }
+    }
     /** Loads a .sfz into a Zedok Bank track; says what happened (the plugin reports what it could not read). */
     fun loadBank(t: TrackM, f: File) {
         bankImporting = "Loading ${f.name}…"
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            e.setPluginState(t.id, "bankpreset", "0"); t.states["bankpreset"] = "0"
             e.setPluginState(t.id, "bank", f.absolutePath)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 bankImporting = ""; t.states["bank"] = if (e.getPluginState(t.id, "bank") == f.absolutePath) f.absolutePath else (t.states["bank"] ?: ""); dirty = true
