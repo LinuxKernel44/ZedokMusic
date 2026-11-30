@@ -379,7 +379,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     fun changeLoopBars(b: Int) { loopBars = b.coerceIn(1, 512); applyLoop() }
     /** Makes the loop region cover everything, from the start to the end of the last note or clip (whole bars), and turns looping on. */
     fun fitLoopToContent() {
-        val filled = tracks.filter { it.notes.isNotEmpty() || it.clips.isNotEmpty() }
+        val filled = tracks.filter { notesOnTimeline(it).isNotEmpty() || it.clips.isNotEmpty() }
         if (filled.isEmpty()) { message = "Nothing to loop yet: add notes or clips first."; return }
         val bars = Math.round(filled.maxOf { it.lengthBeats(bpm) } / 4f).coerceAtLeast(1)
         loop = true; changeLoopBars(bars)
@@ -1637,8 +1637,8 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- export ----------
     // ---------- MIDI files ----------
     /** Writes the arranged song (the playlist's notes, every instrument track) as a Standard MIDI File in the project's Exports folder: tempo map, time signatures, markers, one named track per instrument. */
-    fun exportMidi(name: String) {
-        val dir = projectExportsDir() ?: run { message = "No workspace folder."; return }
+    fun exportMidi(name: String, into: File? = null, quiet: Boolean = false): File? {
+        val dir = into ?: projectExportsDir() ?: run { message = "No workspace folder."; return null }
         val ppq = 960
         fun tk(beat: Float) = Math.round(beat.toDouble() * ppq)
         val trs = ArrayList<Smf.Track>(); var next = 0
@@ -1649,14 +1649,55 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
             val drums = nativeId(t) == "drums"; val ch = if (drums) 9 else { if (next == 9) next++; (next++ % 16).let { if (it == 9) 10 else it } }
             trs.add(Smf.Track(t.name, ch, notes.sortedBy { it.start }.map { n -> Smf.Note(ch, n.pitch, n.velocity, tk(n.start), maxOf(tk(n.start + n.length), tk(n.start) + 1)) }))
         }
-        if (trs.isEmpty()) { message = "Nothing to export: no instrument track has notes."; return }
+        if (trs.isEmpty()) { if (!quiet) message = "Nothing to export: no instrument track has notes."; return null }
         val tempos = ArrayList<Smf.Tempo>(); tempos.add(Smf.Tempo(0, Math.round(60_000_000.0 / DEFAULT_BPM_FOR(bpm)).toInt())); for (p in tempoChanges.sortedBy { it.beat }) tempos.add(Smf.Tempo(tk(p.beat), Math.round(60_000_000.0 / p.bpm).toInt()))
         val sigs = ArrayList<Smf.Sig>(); sigs.add(Smf.Sig(0, 4, 4)); for (p in sigChanges.sortedBy { it.beat }) sigs.add(Smf.Sig(tk(p.beat), p.num, p.den))
         val song = Smf.Song(ppq, trs, tempos, sigs, markers.sortedBy { it.beat }.map { Smf.Marker(tk(it.beat), it.name) }, emptyList())
         val base = name.trim().ifEmpty { projectName }.replace(Regex("[^A-Za-z0-9 _.-]"), "_")
         dir.mkdirs(); var f = File(dir, "$base.mid"); var n = 2; while (f.exists()) f = File(dir, "$base ($n).mid").also { n++ }
-        try { f.writeBytes(Smf.write(song)); message = "MIDI file saved: ${f.name} (${trs.size} track${if (trs.size > 1) "s" else ""}, ${trs.sumOf { it.notes.size }} notes) in the Exports folder." }
-        catch (ex: Exception) { message = "Could not save the MIDI file: ${ex.message}" }
+        return try { f.writeBytes(Smf.write(song)); if (!quiet) message = "MIDI file saved: ${f.name} (${trs.size} track${if (trs.size > 1) "s" else ""}, ${trs.sumOf { it.notes.size }} notes) in the Exports folder."; f }
+        catch (ex: Exception) { message = "Could not save the MIDI file: ${ex.message}"; null }
+    }
+
+    /**
+     * "Export for FL Studio": a folder Exports/<name>_FL with one 24-bit WAV per track (all from the very start, all the same length, so they line up when dropped at bar 1 in FL Studio),
+     * the arrangement as a .mid file and a README.txt with the tempo, the time signatures, the markers and where each track came from.
+     */
+    fun exportForFl(name: String) {
+        val root = projectExportsDir() ?: run { message = "No workspace folder."; return }
+        if (exporting) return
+        val base = name.trim().ifEmpty { projectName }.replace(Regex("[^A-Za-z0-9 _.-]"), "_")
+        var dir = File(root, base + "_FL"); var n = 2; while (dir.exists()) dir = File(root, base + "_FL ($n)").also { n++ }
+        if (!dir.mkdirs()) { message = "Could not create the folder ${dir.name}."; return }
+        val rows = tracks.map { t -> Triple(t, notesOnTimeline(t).isNotEmpty() || t.clips.isNotEmpty(), nativeId(t)) }
+        exportAudio(0, 1, base, true, dir) { ok ->
+            if (!ok) return@exportAudio
+            val mid = exportMidi(base, dir, quiet = true)
+            // the bar a beat falls in, with the time signature changes taken into account (so a change at beat 4 in 4/4 is "bar 2")
+            fun barOf(beat: Float): Double {
+                val starts = TimeSig.barStarts(sigChanges.toList(), beat + 1f).lastOrNull { it.first <= beat + 1e-3f } ?: (0f to 1)
+                val (num, den) = TimeSig.at(sigChanges.toList(), beat)
+                return starts.second + (beat - starts.first) / (num * 4.0 / den)
+            }
+            val sb = StringBuilder()
+            sb.append("$projectName: export for FL Studio, made by ZedokMusic ${runCatching { getApplication<Application>().packageManager.getPackageInfo(getApplication<Application>().packageName, 0).versionName }.getOrNull() ?: ""}\n\n")
+            sb.append("HOW TO USE IT IN FL STUDIO\n")
+            sb.append("1. Set the project tempo to %.2f BPM and the time signature to 4/4 (details below).\n".format(bpm))
+            sb.append("2. Drag the .wav files from this folder onto the Playlist, all at bar 1: they all start at the very beginning and have the same length, so they line up.\n")
+            if (mid != null) sb.append("3. To get the notes themselves and not only the sound: drag ${mid.name} into FL Studio (or File > Import > MIDI file), and give each channel your own instrument.\n")
+            sb.append("\nTEMPO AND TIME\n")
+            sb.append("Start tempo: %.2f BPM\n".format(bpm))
+            for (p in tempoChanges.sortedBy { it.beat }) sb.append("  tempo change at beat %.2f (bar %.2f): %.2f BPM\n".format(p.beat, barOf(p.beat), p.bpm))
+            sb.append("Time signature at the start: 4/4\n")
+            for (p in sigChanges.sortedBy { it.beat }) sb.append("  time signature change at beat %.2f (bar %.2f): %d/%d\n".format(p.beat, barOf(p.beat), p.num, p.den))
+            if (markers.isNotEmpty()) { sb.append("\nMARKERS\n"); for (m in markers.sortedBy { it.beat }) sb.append("  bar %.2f  %s\n".format(barOf(m.beat), m.name)) }
+            sb.append("\nTRACKS (one .wav each, effects of the track included)\n")
+            for ((t, has, nid) in rows) if (has) sb.append("  ${t.name}: ${if (t.kind == TrackKind.Audio) "audio track" else "instrument " + (nid?.let { "Zedok $it" } ?: t.pluginPath?.substringAfterLast('/') ?: "none")}${if (t.mute) " (muted in the project)" else ""}\n")
+            sb.append("\nWHAT IS NOT IN THIS FOLDER\n")
+            sb.append("Plugin presets and settings cannot be carried over to FL Studio: the audio is the sound as it played here. The master effects are not applied to the separate tracks.\n")
+            try { File(dir, "README.txt").writeText(sb.toString()) } catch (_: Exception) { }
+            message = "Exported for FL Studio: folder ${dir.name} (${dir.listFiles()?.count { it.extension == "wav" } ?: 0} tracks + MIDI + README) in the Exports folder."
+        }
     }
     private fun DEFAULT_BPM_FOR(b: Float) = b.toDouble().coerceIn(30.0, 300.0)
 
@@ -1725,18 +1766,19 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
      * Renders to Exports/. [range] 0 = whole project (+2 s tail), 1 = loop region. [format] 0 = WAV 16-bit, 1 = WAV 24-bit, 2 = WAV float,
      * 3 = AAC (.m4a, 256 kbps), 4/5 = FLAC 16/24-bit, 6/7 = MP3 320/192 kbps. [stems]: one file per track instead of the mix.
      */
-    fun exportAudio(range: Int, format: Int, name: String, stems: Boolean) {
-        val dir = projectExportsDir() ?: run { message = "No workspace folder."; return }
+    fun exportAudio(range: Int, format: Int, name: String, stems: Boolean, into: File? = null, whenDone: ((Boolean) -> Unit)? = null) {
+        val dir = into ?: projectExportsDir() ?: run { message = "No workspace folder."; return }
         if (exporting) return
         val to = if (range == 1) fr(loopBars * 4f)
             else fr(songBeats()) + 2 * 48000L
-        if (to <= 0 || tracks.all { it.notes.isEmpty() && it.clips.isEmpty() }) { message = "Nothing to export: add notes or clips first."; return }
+        if (to <= 0 || tracks.all { notesOnTimeline(it).isEmpty() && it.clips.isEmpty() }) { message = "Nothing to export: add notes or clips first."; return }
         e.pause(); playing = false
         dir.mkdirs()
         val base = name.trim().ifEmpty { "Mix" }.replace(Regex("[^A-Za-z0-9 _.-]"), "_")
         val ext = when (format) { 3 -> "m4a"; 4, 5 -> "flac"; 6, 7 -> "mp3"; else -> "wav" }
-        fun unique(stem: String): File { var f = File(dir, "$stem.$ext"); var n = 2; while (f.exists()) f = File(dir, "$stem ($n++).$ext"); return f }
-        val jobs: List<Pair<File, Int>> = if (stems) tracks.filter { it.notes.isNotEmpty() || it.clips.isNotEmpty() }
+        val taken = HashSet<String>()   // names already given in this export: two tracks with the same name must not overwrite each other
+        fun unique(stem: String): File { var f = File(dir, "$stem.$ext"); var n = 2; while (f.exists() || f.name in taken) f = File(dir, "$stem (${n++}).$ext"); taken.add(f.name); return f }
+        val jobs: List<Pair<File, Int>> = if (stems) tracks.filter { notesOnTimeline(it).isNotEmpty() || it.clips.isNotEmpty() }
             .map { unique("$base - " + it.name.replace(Regex("[^A-Za-z0-9 _.-]"), "_")) to it.id } else listOf(unique(base) to 0)
         if (jobs.isEmpty()) { message = "No track has anything to export."; return }
         exporting = true; message = null
@@ -1753,6 +1795,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (ex: Throwable) { err = "Export failed: ${ex.message}"; break }
             }
             exporting = false
+            if (whenDone != null) { whenDone(err == null); if (err != null) message = err; return@Thread }
             message = if (err == null) (if (done == 1) "Exported ${jobs[0].first.name}" else "Exported $done files") + " (%.1f MB) to Exports".format(bytes / 1048576.0) else err
         }.start()
     }

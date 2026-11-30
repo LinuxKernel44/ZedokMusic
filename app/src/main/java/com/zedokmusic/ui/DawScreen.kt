@@ -79,7 +79,7 @@ fun DawScreen(vm: DawViewModel) {
             CompositionLocalProvider(LocalShort provides short) {
             Column(Modifier.fillMaxSize()) {
                 Transport(vm, !wide && !short, short, showKeys, rollOpen, onRecord = { onRecord() }, onMidi = { dialog = "midi" }, onKeys0 = {}, { showKeys = !showKeys }, onAddInstrument = { plugins = vm.scanPlugins(); dialog = "plugins" },
-                    onAddAudio = { vm.addAudioTrack() }, onTempo = { dialog = "tempo" }, onSave = { vm.saveByHand() }, onExport = { dialog = "export" }, onExportMidi = { dialog = "exportmidi" }, onImportMidi = { midiPicker.launch(arrayOf("audio/midi", "audio/mid", "application/x-midi", "audio/x-midi", "application/octet-stream")) }, onExports = { dialog = "exports" }, onInstallers = { dialog = "installers" }, onSettings = { showSettings = true }, onProject = { dialog = it })
+                    onAddAudio = { vm.addAudioTrack() }, onTempo = { dialog = "tempo" }, onSave = { vm.saveByHand() }, onExport = { dialog = "export" }, onExportMidi = { dialog = "exportmidi" }, onExportFl = { dialog = "exportfl" }, onImportMidi = { midiPicker.launch(arrayOf("audio/midi", "audio/mid", "application/x-midi", "audio/x-midi", "application/octet-stream")) }, onExports = { dialog = "exports" }, onInstallers = { dialog = "installers" }, onSettings = { showSettings = true }, onProject = { dialog = it })
                 if (short) {
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         Column(Modifier.width(74.dp).fillMaxHeight().background(Zk.panel).verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -147,6 +147,7 @@ fun DawScreen(vm: DawViewModel) {
         "info" -> ProjectInfoDialog(vm) { dialog = null }
         "fxpicker" -> EffectPickerDialog(vm, insertsOwner, { dialog = "installers" }, { dialog = null }, insertsBus)
         "installers" -> InstallersDialog(vm, { importPicker.launch(arrayOf("*/*")) }, { dialog = null })
+        "exportfl" -> FlExportDialog(vm.projectName, { vm.exportForFl(it) }, { dialog = null })
         "exportmidi" -> MidiExportDialog(vm.projectName, { vm.exportMidi(it) }, { dialog = null })
         "export" -> ExportDialog(vm.loopBars, { r, f, n, st -> vm.exportAudio(r, f, n, st) }, { dialog = null })
     }
@@ -191,7 +192,7 @@ private fun PanelChip(text: String, active: Boolean, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun Transport(vm: DawViewModel, compact: Boolean, oneRow: Boolean, keys: Boolean, rollOpen: Boolean, onRecord: () -> Unit, onMidi: () -> Unit, onKeys0: () -> Unit, onKeys: () -> Unit, onAddInstrument: () -> Unit, onAddAudio: () -> Unit, onTempo: () -> Unit, onSave: () -> Unit, onExport: () -> Unit, onExportMidi: () -> Unit, onImportMidi: () -> Unit, onExports: () -> Unit, onInstallers: () -> Unit, onSettings: () -> Unit, onProject: (String) -> Unit) {
+private fun Transport(vm: DawViewModel, compact: Boolean, oneRow: Boolean, keys: Boolean, rollOpen: Boolean, onRecord: () -> Unit, onMidi: () -> Unit, onKeys0: () -> Unit, onKeys: () -> Unit, onAddInstrument: () -> Unit, onAddAudio: () -> Unit, onTempo: () -> Unit, onSave: () -> Unit, onExport: () -> Unit, onExportMidi: () -> Unit, onExportFl: () -> Unit, onImportMidi: () -> Unit, onExports: () -> Unit, onInstallers: () -> Unit, onSettings: () -> Unit, onProject: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     // Phones: tighter sizes so the whole transport (stop, play, loop, rec, position, tempo) fits even on dense, narrow screens.
     val bs = if (compact || oneRow) 36.dp else 40.dp
@@ -235,6 +236,7 @@ private fun Transport(vm: DawViewModel, compact: Boolean, oneRow: Boolean, keys:
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text("Export audio…") }, onClick = { fileMenu = false; onExport() })
                 DropdownMenuItem(text = { Text("Export MIDI…") }, onClick = { fileMenu = false; onExportMidi() })
+                DropdownMenuItem(text = { Text("Export for FL Studio…") }, onClick = { fileMenu = false; onExportFl() })
                 DropdownMenuItem(text = { Text("Import MIDI…") }, onClick = { fileMenu = false; onImportMidi() })
                 DropdownMenuItem(text = { Text("Exported files…") }, onClick = { fileMenu = false; onExports() })
                 HorizontalDivider()

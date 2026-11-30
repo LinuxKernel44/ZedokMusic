@@ -221,3 +221,15 @@ fun MidiImportDialog(vm: com.zedokmusic.model.DawViewModel, song: com.zedokmusic
         }
     }, confirmButton = { TextButton({ vm.applyMidiImport(useTempo, quant) }) { Text("Import") } }, dismissButton = { TextButton({ vm.cancelMidiImport() }) { Text("Cancel") } })
 }
+
+@Composable
+fun FlExportDialog(defaultName: String, onExport: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(defaultName) }
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Zk.panel, title = { Text("Export for FL Studio") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Folder name") }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            Text("Creates a folder in this project's Exports with: one 24-bit WAV per track (all from bar 1 and all the same length, so they line up in FL Studio), the arrangement as a .mid file, and a README.txt with the tempo, the time signatures, the markers and the origin of each track. Plugin presets cannot be carried over. This renders every track, so it can take a while.", color = Zk.dim, fontSize = 12.sp)
+        }
+    }, confirmButton = { TextButton({ onExport(name); onDismiss() }) { Text("Export") } }, dismissButton = { TextButton(onDismiss) { Text("Cancel") } })
+}
