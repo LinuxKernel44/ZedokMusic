@@ -49,6 +49,11 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- patterns and the playlist (declared before the init block: load() runs from the constructor) ----------
     val patterns = androidx.compose.runtime.mutableStateListOf<PatternM>()
     val playlist = androidx.compose.runtime.mutableStateListOf<PatternClipM>()
+    // automation clips (declared here, before the init block: load() runs from the constructor)
+    val autoClips = androidx.compose.runtime.mutableStateListOf<AutoClipM>()
+    val autoPlaces = androidx.compose.runtime.mutableStateListOf<AutoPlaceM>()
+    var selectedAutoClip by mutableStateOf<AutoClipM?>(null)
+    private var autoClipCounter = 0
     /** The pattern the piano roll edits (its notes are the instrument tracks' [TrackM.notes]). */
     var currentPattern by mutableStateOf<PatternM?>(null); private set
     /** The placement picked in the playlist's pattern lane. */
@@ -1132,10 +1137,6 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         record("Link", "link${System.identityHashCode(l)}", undo = { l.link = old; syncLanes(t); dirty = true }, redo = { l.link = spec; syncLanes(t); dirty = true })
     }
     // ---------- automation clips (placed in the playlist, linked like patterns) ----------
-    val autoClips = androidx.compose.runtime.mutableStateListOf<AutoClipM>()
-    val autoPlaces = androidx.compose.runtime.mutableStateListOf<AutoPlaceM>()
-    var selectedAutoClip by mutableStateOf<AutoClipM?>(null)
-    private var autoClipCounter = 0
     private class AutoSnap(val clips: List<AutoClipM>, val clipState: List<Triple<String, Float, List<AutoPoint>>>, val places: List<Triple<AutoClipM, Float, Float?>>, val lanes: List<Triple<AutoLane, Boolean, List<AutoPoint>>>)
     private fun captureAuto() = AutoSnap(autoClips.toList(), autoClips.map { Triple(it.name, it.length, it.points.toList()) }, autoPlaces.map { Triple(it.clip, it.start, it.length) },
         tracks.flatMap { t -> t.lanes.map { l -> Triple(l, l.fromClips, l.points.toList()) } })
