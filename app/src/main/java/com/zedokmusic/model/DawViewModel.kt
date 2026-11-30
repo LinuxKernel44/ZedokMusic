@@ -185,6 +185,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Starts recording into the selected track (audio track = microphone/interface input, instrument track = MIDI). Returns an error message or null. */
     fun startRecording(): String? {
+        recControllerWarned = false; recClipWarned = false
         val t = selected ?: return "Select a track to record into."
         recTrack = t; recStartBeat = playhead; openNotes.clear()
         if (t.kind == TrackKind.Instrument) { recMidi = true }
@@ -1225,8 +1226,26 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         e.setAutomation(t.id, meta, frames.toLongArray(), values.toFloatArray(), shapes.toByteArray(), lfo)
     }
     /** While recording (transport running), writes the touched parameter into its lane at the playhead. */
+    private var recControllerWarned = false
+    /** Recording on a lane that automation clips drive: the move goes into the clip under the playhead (every placement of that clip follows, like editing its curve), at the position inside the clip. */
+    private fun recordIntoClip(t: TrackM, l: AutoLane, v: Float) {
+        val b = playhead
+        for (p in autoPlaces) { if (p.clip.track !== t || p.clip.paramName != l.paramName) continue
+            val rel = AutoClipMath.relativeBeat(p.start, p.len(), p.clip.length, b) ?: continue
+            val c = p.clip; val last = c.points.lastOrNull { it.beat <= rel }
+            if (last != null && rel - last.beat < 0.06f && kotlin.math.abs(last.value - v) < 0.004f) return
+            setAutoClipPoints(c, AutoClipMath.record(c.points.toList(), rel, v, c.length)); return }
+        if (!recClipWarned) { recClipWarned = true; message = "The playhead is not on a placement of the automation clip of ${l.paramName}: place the clip there first." }
+    }
+    private var recClipWarned = false
     private fun recordAutomation(t: TrackM, index: Int, v: Float) {
         if (!recording || !e.isPlaying()) return
+        val existing = t.lanes.firstOrNull { it.paramIndex == index }
+        if (existing != null && (existing.lfo != null || existing.peak != null || existing.link != null)) {   // a controller owns this parameter: the knob moves are not recorded over it
+            if (!recControllerWarned) { recControllerWarned = true; message = "${existing.paramName} is driven by a controller: delete it to record automation on it." }
+            return
+        }
+        if (existing != null && existing.fromClips) { recordIntoClip(t, existing, v); return }
         val l = addLane(t, index) ?: return
         val b = playhead
         val last = l.points.lastOrNull { it.beat <= b }

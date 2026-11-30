@@ -53,6 +53,22 @@ object AutoClipMath {
         return out
     }
 
+    /**
+     * Where beat [b] falls inside a placement of a clip: the position in the clip (0 until [clipLength]), the curve repeating every [clipLength] beats; null when [b] is before [start] or at / after its end.
+     */
+    fun relativeBeat(start: Float, length: Float, clipLength: Float, b: Float): Float? {
+        if (clipLength <= 0f || b < start - 1e-4f || b >= start + length - 1e-4f) return null
+        val r = (b - start) % clipLength
+        return if (r < 0f) r + clipLength else r
+    }
+
+    /** Recording a knob into a clip's points: what lies just ahead of [rel] (up to [ahead] beats) is overwritten, everything behind it is kept, and the new point goes in. */
+    fun record(points: List<AutoPoint>, rel: Float, value: Float, clipLength: Float, ahead: Float = 0.25f): List<AutoPoint> {
+        val kept = points.filter { !(it.beat > rel - 0.001f && it.beat <= rel + ahead) }.toMutableList()
+        kept.add(AutoPoint(rel.coerceIn(0f, clipLength), value.coerceIn(0f, 1f)))
+        return kept.sortedBy { it.beat }.distinctBy { it.beat }
+    }
+
     /** The clip made from a lane's points: [start] is the beat the clip begins at (a placement there reproduces the lane), the clip is a whole number of bars long (at least one). */
     fun fromLane(points: List<AutoPoint>): Pair<Float, Pair<Float, List<AutoPoint>>> {
         val first = points.minOf { it.beat }; val last = points.maxOf { it.beat }
