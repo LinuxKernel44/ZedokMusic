@@ -182,20 +182,8 @@ fun PianoRollView(vm: DawViewModel, track: TrackM, pxPerBeat: Float) {
     Column(Modifier.fillMaxSize().background(Zk.bg)) {
         Row(Modifier.fillMaxWidth().height(40.dp).background(Zk.panel), verticalAlignment = Alignment.CenterVertically) {
             Text(track.name, color = track.color, fontSize = 13.sp, modifier = Modifier.width(KeysW).padding(start = 4.dp), maxLines = 1)
-            // One box for the ruler and the buttons: the ruler spans the same width as the grid below, so the two scroll over exactly the same range and never drift apart.
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-            Box(Modifier.fillMaxSize().onSizeChanged { viewportPx = it.width }.horizontalScroll(hs)) {
-                Canvas(Modifier.width(totalW).fillMaxHeight().scrubRuler(ppb) { vm.seekPatternBeat(it) }) {
-                    val pw = ppb * density.density; var b = 0
-                    while (b <= beats) {
-                        val x = gridLineX(b * pw); val bar = b % 4 == 0
-                        drawLine(if (bar) Zk.dim else Zk.line, Offset(x, if (bar) 10.dp.toPx() else 20.dp.toPx()), Offset(x, size.height), 1f)
-                        if (bar) drawText(tm.measure("${b / 4 + 1}", TextStyle(color = Zk.dim, fontSize = 10.sp)), topLeft = Offset(x + 4.dp.toPx(), 2.dp.toPx())); b++
-                    }
-                    if (rollHead >= 0f) drawPlayhead(rollHead * pw, Zk.accent, head = true)
-                }
-            }
-            Row(Modifier.align(Alignment.CenterEnd).background(Zk.panel).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            // The buttons get their own row (they used to sit on top of the ruler and hid the part of it under them, so the play cursor could not be grabbed there); it scrolls sideways when the phone is narrow.
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 val canUndo = vm.undoLabel != null; val canRedo = vm.redoLabel != null
                 LabelButton("↶", false, w = 32.dp, h = 32.dp, enabled = canUndo) { vm.undo() }
                 LabelButton("↷", false, w = 32.dp, h = 32.dp, enabled = canRedo) { vm.redo() }
@@ -218,6 +206,20 @@ fun PianoRollView(vm: DawViewModel, track: TrackM, pxPerBeat: Float) {
                     for ((label, v) in listOf("¼" to 0.25f, "½" to 0.5f, "1" to 1f, "2" to 2f)) LabelButton(label, defaultLen == v) { defaultLen = v }
                 }
             }
+        }
+        // The ruler (the seek bar) has the whole width to itself, on its own row under the buttons: it spans the same width as the grid below, so the two scroll over exactly the same range and never drift apart.
+        Row(Modifier.fillMaxWidth().height(30.dp).background(Zk.panel)) {
+            Spacer(Modifier.width(KeysW))
+            Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { viewportPx = it.width }.horizontalScroll(hs)) {
+                Canvas(Modifier.width(totalW).fillMaxHeight().scrubRuler(ppb) { vm.seekPatternBeat(it) }) {
+                    val pw = ppb * density.density; var b = 0
+                    while (b <= beats) {
+                        val x = gridLineX(b * pw); val bar = b % 4 == 0
+                        drawLine(if (bar) Zk.dim else Zk.line, Offset(x, if (bar) 10.dp.toPx() else 20.dp.toPx()), Offset(x, size.height), 1f)
+                        if (bar) drawText(tm.measure("${b / 4 + 1}", TextStyle(color = Zk.dim, fontSize = 10.sp)), topLeft = Offset(x + 4.dp.toPx(), 2.dp.toPx())); b++
+                    }
+                    if (rollHead >= 0f) drawPlayhead(rollHead * pw, Zk.accent, head = true)
+                }
             }
         }
         val showBar = selNotes.isNotEmpty() || vm.noteClip.isNotEmpty()
