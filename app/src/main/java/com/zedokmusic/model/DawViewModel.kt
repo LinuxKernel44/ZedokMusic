@@ -1635,6 +1635,91 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- export ----------
+    // ---------- MIDI files ----------
+    /** Writes the arranged song (the playlist's notes, every instrument track) as a Standard MIDI File in the project's Exports folder: tempo map, time signatures, markers, one named track per instrument. */
+    fun exportMidi(name: String) {
+        val dir = projectExportsDir() ?: run { message = "No workspace folder."; return }
+        val ppq = 960
+        fun tk(beat: Float) = Math.round(beat.toDouble() * ppq)
+        val trs = ArrayList<Smf.Track>(); var next = 0
+        for (t in tracks) {
+            if (t.kind != TrackKind.Instrument) continue
+            val notes = ArrayList<NoteM>(); for (c in playlist) notes += PatternMath.place(notesOf(c.pattern, t), patternLength(c.pattern), c.start, clipLength(c))
+            if (notes.isEmpty()) continue
+            val drums = nativeId(t) == "drums"; val ch = if (drums) 9 else { if (next == 9) next++; (next++ % 16).let { if (it == 9) 10 else it } }
+            trs.add(Smf.Track(t.name, ch, notes.sortedBy { it.start }.map { n -> Smf.Note(ch, n.pitch, n.velocity, tk(n.start), maxOf(tk(n.start + n.length), tk(n.start) + 1)) }))
+        }
+        if (trs.isEmpty()) { message = "Nothing to export: no instrument track has notes."; return }
+        val tempos = ArrayList<Smf.Tempo>(); tempos.add(Smf.Tempo(0, Math.round(60_000_000.0 / DEFAULT_BPM_FOR(bpm)).toInt())); for (p in tempoChanges.sortedBy { it.beat }) tempos.add(Smf.Tempo(tk(p.beat), Math.round(60_000_000.0 / p.bpm).toInt()))
+        val sigs = ArrayList<Smf.Sig>(); sigs.add(Smf.Sig(0, 4, 4)); for (p in sigChanges.sortedBy { it.beat }) sigs.add(Smf.Sig(tk(p.beat), p.num, p.den))
+        val song = Smf.Song(ppq, trs, tempos, sigs, markers.sortedBy { it.beat }.map { Smf.Marker(tk(it.beat), it.name) }, emptyList())
+        val base = name.trim().ifEmpty { projectName }.replace(Regex("[^A-Za-z0-9 _.-]"), "_")
+        dir.mkdirs(); var f = File(dir, "$base.mid"); var n = 2; while (f.exists()) f = File(dir, "$base ($n).mid").also { n++ }
+        try { f.writeBytes(Smf.write(song)); message = "MIDI file saved: ${f.name} (${trs.size} track${if (trs.size > 1) "s" else ""}, ${trs.sumOf { it.notes.size }} notes) in the Exports folder." }
+        catch (ex: Exception) { message = "Could not save the MIDI file: ${ex.message}" }
+    }
+    private fun DEFAULT_BPM_FOR(b: Float) = b.toDouble().coerceIn(30.0, 300.0)
+
+    /** A MIDI file read and waiting for the user's choices (see [applyMidiImport]). */
+    var midiPending by mutableStateOf<Smf.Song?>(null); private set
+    var midiPendingName by mutableStateOf("")
+    fun cancelMidiImport() { midiPending = null }
+    /** Reads the picked file (off the main thread); the import dialog opens when it is ready. */
+    fun pickMidi(uri: android.net.Uri) {
+        Thread {
+            val cr = getApplication<Application>().contentResolver
+            val name = cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "song.mid"
+            val result = try { val bytes = cr.openInputStream(uri)?.use { inp ->
+                    // read at most one byte more than the limit (InputStream.readNBytes does not exist on older Android versions)
+                    val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(65536); var total = 0
+                    while (total <= Smf.MAX_BYTES) { val n = inp.read(buf, 0, minOf(buf.size, Smf.MAX_BYTES + 1 - total)); if (n < 0) break; out.write(buf, 0, n); total += n }
+                    out.toByteArray()
+                } ?: error("cannot read the file"); Result.success(Smf.read(bytes)) } catch (ex: Throwable) { Result.failure(ex) }
+            viewModelScope.launch { result.onSuccess { midiPending = it; midiPendingName = name.removeSuffix(".mid").removeSuffix(".midi") }.onFailure { message = "Could not import the MIDI file: ${it.message}" } }
+        }.start()
+    }
+    /**
+     * Brings the pending MIDI file into the project: one instrument track per MIDI track (channel 10 becomes Zedok Drums, the rest Zedok Hybrid), all their notes in a new pattern placed at the start of the playlist.
+     * [useTempo] also replaces the tempo map and time signatures by the file's and adds its markers. [quantize] snaps starts and lengths to that many beats (0 = leave them as they are).
+     * It clears the undo history (adding tracks cannot be undone yet).
+     */
+    fun applyMidiImport(useTempo: Boolean, quantize: Float) {
+        val s = midiPending ?: return; midiPending = null
+        val ppq = s.ppq.toDouble(); clearHistory()
+        fun q(b: Double) = if (quantize > 0f) Math.round(b / quantize) * quantize.toDouble() else b
+        val warn = ArrayList<String>(s.warnings)
+        if (useTempo) {
+            tempoChanges.clear(); sigChanges.clear()
+            val first = s.tempos.firstOrNull { it.tick == 0L }?.bpm ?: s.tempos.firstOrNull()?.bpm ?: 120.0
+            val old = bpm; bpm = first.toFloat().coerceIn(30f, 300f)
+            val seen = HashMap<Float, Float>(); for (t in s.tempos) { if (t.tick <= 0L) continue; val b = (Math.round(t.tick / ppq * 4.0) / 4.0).toFloat(); if (b > 0f) seen[b] = t.bpm.toFloat().coerceIn(30f, 300f) }
+            for ((b, v) in seen.toSortedMap()) tempoChanges.add(TempoPoint(b, v))
+            rebuildTempo(true); if (old == bpm) e.setTempo(bpm.toDouble())
+            val sg = HashMap<Int, Pair<Int, Int>>(); for (x in s.sigs) { val b = Math.round(x.tick / ppq).toInt(); if (b > 0) sg[b] = x.num.coerceIn(1, 32) to x.den else if (x.num != 4 || x.den != 4) warn.add("the file starts in ${x.num}/${x.den}: the project's first bar stays 4/4") }
+            for ((b, v) in sg.toSortedMap()) sigChanges.add(SigPoint(b.toFloat(), v.first, v.second))
+            for (m in s.markers) markers.add(MarkerM((Math.round(m.tick / ppq * 4.0) / 4.0).toFloat(), m.text.ifBlank { "Marker" }.take(40)))
+        }
+        val hybrid = nativePlugins().firstOrNull { it.path == PluginHost.NATIVE_PREFIX + "hybrid" }; val drumsInfo = nativePlugins().firstOrNull { it.path == PluginHost.NATIVE_PREFIX + "drums" }
+        val made = ArrayList<Pair<TrackM, List<NoteM>>>()
+        for (tr in s.tracks) {
+            val info = (if (tr.channel == 9) drumsInfo ?: hybrid else hybrid) ?: break
+            val before = tracks.size; addInstrument(info); if (tracks.size == before) { warn.add("track limit reached: some tracks were not imported"); break }
+            val t = tracks.last(); renameTrack(t, if (tr.channel == 9 && !tr.name.contains("rum", true)) "${tr.name} (drums)" else tr.name)
+            val notes = tr.notes.map { n -> val st = q(n.startTick / ppq); val len = maxOf((n.endTick - n.startTick) / ppq, if (quantize > 0f) quantize.toDouble() else 1.0 / 64); NoteM(n.key, st.toFloat(), (if (quantize > 0f) maxOf(q(len), quantize.toDouble()) else len).toFloat(), n.velocity.coerceIn(1, 127)) }
+            made.add(t to notes)
+        }
+        if (made.isNotEmpty()) {
+            val p = newPattern(); p.name = midiPendingName.ifBlank { "MIDI import" }.take(40)
+            for ((t, notes) in made) { t.notes.addAll(notes); syncNotes(t) }
+            val row = ((playlist.maxOfOrNull { it.row } ?: -1) + 1).coerceAtMost(5)
+            addPatternClip(p, 0f, row)
+            clearHistory()
+        }
+        dirty = true
+        val total = made.sumOf { it.second.size }
+        message = "MIDI imported: ${made.size} track${if (made.size != 1) "s" else ""}, $total notes" + (if (useTempo) ", tempo and time signatures from the file" else "") + (if (warn.isNotEmpty()) ". " + warn.joinToString("; ") else ".")
+    }
+
     var exporting by mutableStateOf(false); private set
     /**
      * Renders to Exports/. [range] 0 = whole project (+2 s tail), 1 = loop region. [format] 0 = WAV 16-bit, 1 = WAV 24-bit, 2 = WAV float,

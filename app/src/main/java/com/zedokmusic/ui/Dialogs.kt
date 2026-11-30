@@ -186,3 +186,38 @@ fun ExportsDialog(vm: com.zedokmusic.model.DawViewModel, onDismiss: () -> Unit) 
             dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } })
     }
 }
+
+@Composable
+fun MidiExportDialog(defaultName: String, onExport: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(defaultName) }
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Zk.panel, title = { Text("Export MIDI") }, text = {
+        Column {
+            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("File name") }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            Text("Writes a Standard MIDI File of the whole arrangement: one named track per instrument track (the drums on channel 10), the tempo changes, the time signatures and the markers. Audio tracks and effects are not included. Saved in this project's Exports folder; any MIDI player or DAW opens it.", color = Zk.dim, fontSize = 12.sp)
+        }
+    }, confirmButton = { TextButton({ onExport(name); onDismiss() }) { Text("Export") } }, dismissButton = { TextButton(onDismiss) { Text("Cancel") } })
+}
+
+@Composable
+fun MidiImportDialog(vm: com.zedokmusic.model.DawViewModel, song: com.zedokmusic.model.Smf.Song) {
+    var useTempo by remember { mutableStateOf(true) }
+    var quant by remember { mutableFloatStateOf(0f) }
+    val notes = song.tracks.sumOf { it.notes.size }
+    AlertDialog(onDismissRequest = { vm.cancelMidiImport() }, containerColor = Zk.panel, title = { Text("Import MIDI") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text(vm.midiPendingName, fontSize = 15.sp)
+            Text("${song.tracks.size} track${if (song.tracks.size != 1) "s" else ""} with notes, $notes notes, ${"%.1f".format(song.lengthTicks.toDouble() / song.ppq / 4.0)} bars" + (song.tempos.firstOrNull()?.let { ", ${"%.0f".format(it.bpm)} BPM" } ?: ""), color = Zk.dim, fontSize = 12.sp)
+            song.tracks.take(8).forEach { t -> Text("• ${t.name}${if (t.channel == 9) " (drums)" else ""}: ${t.notes.size} notes", color = Zk.dim, fontSize = 12.sp) }
+            if (song.tracks.size > 8) Text("• and ${song.tracks.size - 8} more", color = Zk.dim, fontSize = 12.sp)
+            if (song.warnings.isNotEmpty()) Text("Careful: " + song.warnings.joinToString("; "), color = Zk.warn, fontSize = 11.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().clickable { useTempo = !useTempo }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(useTempo, { useTempo = it }); Text("Use the file's tempo, time signatures and markers", fontSize = 13.sp) }
+            Spacer(Modifier.height(4.dp))
+            Text("Quantize", color = Zk.dim, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { for ((l, v) in listOf("None" to 0f, "1/16" to 0.25f, "1/8" to 0.5f, "1/4" to 1f)) LabelButton(l, quant == v, w = 64.dp) { quant = v } }
+            Spacer(Modifier.height(6.dp))
+            Text("Each MIDI track becomes an instrument track (channel 10 becomes Zedok Drums, the others Zedok Hybrid) and all the notes go into a new pattern placed at the start of the playlist. This clears the undo history.", color = Zk.dim, fontSize = 11.sp)
+        }
+    }, confirmButton = { TextButton({ vm.applyMidiImport(useTempo, quant) }) { Text("Import") } }, dismissButton = { TextButton({ vm.cancelMidiImport() }) { Text("Cancel") } })
+}
