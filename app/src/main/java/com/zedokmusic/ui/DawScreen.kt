@@ -148,7 +148,7 @@ fun DawScreen(vm: DawViewModel) {
         "info" -> ProjectInfoDialog(vm) { dialog = null }
         "fxpicker" -> EffectPickerDialog(vm, insertsOwner, { dialog = "installers" }, { dialog = null }, insertsBus)
         "installers" -> InstallersDialog(vm, { importPicker.launch(arrayOf("*/*")) }, { dialog = null })
-        "exportfl" -> FlExportDialog(vm.projectName, { vm.exportForFl(it) }, { dialog = null })
+        "exportfl" -> FlExportDialog(vm.projectName, { n, pc, a -> vm.exportForFl(n, pc, a) }, { dialog = null })
         "exportmidi" -> MidiExportDialog(vm.projectName, { vm.exportMidi(it) }, { dialog = null })
         "export" -> ExportDialog(vm.loopBars, { r, f, n, st, lv, dt -> vm.exportAudio(r, f, n, st, level = lv, dither = dt) }, { dialog = null })
     }

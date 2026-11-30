@@ -1,5 +1,7 @@
 package com.zedokmusic.model
 
+import androidx.compose.ui.graphics.toArgb
+import kotlin.math.roundToInt
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
@@ -1701,16 +1703,19 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
      * "Export for FL Studio": a folder Exports/<name>_FL with one 24-bit WAV per track (all from the very start, all the same length, so they line up when dropped at bar 1 in FL Studio),
      * the arrangement as a .mid file and a README.txt with the tempo, the time signatures, the markers and where each track came from.
      */
-    fun exportForFl(name: String) {
+    fun exportForFl(name: String, pcFolder: String = "", withAudio: Boolean = true) {
         val root = projectExportsDir() ?: run { message = "No workspace folder."; return }
         if (exporting) return
         val base = name.trim().ifEmpty { projectName }.replace(Regex("[^A-Za-z0-9 _.-]"), "_")
         var dir = File(root, base + "_FL"); var n = 2; while (dir.exists()) dir = File(root, base + "_FL ($n)").also { n++ }
         if (!dir.mkdirs()) { message = "Could not create the folder ${dir.name}."; return }
         val rows = tracks.map { t -> Triple(t, notesOnTimeline(t).isNotEmpty() || t.clips.isNotEmpty(), nativeId(t)) }
-        exportAudio(0, 1, base, true, dir, whenDone = { ok ->
-            if (!ok) return@exportAudio
+        val stems = HashMap<Int, File>()
+        fun finish() {
             val mid = exportMidi(base, dir, quiet = true)
+            // the FL Studio project
+            var flpNote = ""
+            val flp = try { buildFlp(stems, pcFolder).let { (song, warnings) -> val f = File(dir, "$base.flp"); f.writeBytes(Flp.write(song)); flpNote = warnings.joinToString("\n"); f } } catch (t: Throwable) { flpNote = "The FL Studio project could not be written: ${t.message}"; null }
             // the bar a beat falls in, with the time signature changes taken into account (so a change at beat 4 in 4/4 is "bar 2")
             fun barOf(beat: Float): Double {
                 val starts = TimeSig.barStarts(sigChanges.toList(), beat + 1f).lastOrNull { it.first <= beat + 1e-3f } ?: (0f to 1)
@@ -1720,22 +1725,76 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
             val sb = StringBuilder()
             sb.append("$projectName: export for FL Studio, made by ZedokMusic ${runCatching { getApplication<Application>().packageManager.getPackageInfo(getApplication<Application>().packageName, 0).versionName }.getOrNull() ?: ""}\n\n")
             sb.append("HOW TO USE IT IN FL STUDIO\n")
-            sb.append("1. Set the project tempo to %.2f BPM and the time signature to 4/4 (details below).\n".format(bpm))
-            sb.append("2. Drag the .wav files from this folder onto the Playlist, all at bar 1: they all start at the very beginning and have the same length, so they line up.\n")
-            if (mid != null) sb.append("3. To get the notes themselves and not only the sound: drag ${mid.name} into FL Studio (or File > Import > MIDI file), and give each channel your own instrument.\n")
+            if (flp != null) {
+                sb.append("1. Open ${flp.name} in FL Studio. It has the tempo, the patterns with their notes, the playlist, the markers" + (if (stems.isNotEmpty()) ", and the audio tracks as clips" else "") + ". Each instrument track is an empty Sampler channel with the name of the track: load your own instrument into it (right-click the channel > Replace, or drop a plugin on it).\n")
+                if (stems.isNotEmpty()) sb.append("   The audio clips point to the .wav files of this folder${if (pcFolder.isBlank()) " by file name: keep the .flp and the .wav files together in one folder, and if FL Studio asks for a missing sample, point it to this folder" else " in $pcFolder"}.\n")
+                sb.append("   This file was written without FL Studio at hand: if FL Studio refuses it or shows something wrong, tell the author what it says (the .mid and the .wav files below do not depend on it).\n")
+            }
+            if (stems.isNotEmpty() || !withAudio) sb.append("2. The .wav files are every track as it sounds here, effects of the track included, all from the very beginning and the same length: drag them onto the Playlist at bar 1 and they line up.\n")
+            if (mid != null) sb.append("3. The notes also come as ${mid.name} (drag it into FL Studio, or File > Import > MIDI file), one channel per instrument track.\n")
             sb.append("\nTEMPO AND TIME\n")
             sb.append("Start tempo: %.2f BPM\n".format(bpm))
-            for (p in tempoChanges.sortedBy { it.beat }) sb.append("  tempo change at beat %.2f (bar %.2f): %.2f BPM\n".format(p.beat, barOf(p.beat), p.bpm))
+            for (p in tempoChanges.sortedBy { it.beat }) sb.append("  tempo change at beat %.2f (bar %.2f): %.2f BPM (not in the .flp: draw it with a tempo automation clip)\n".format(p.beat, barOf(p.beat), p.bpm))
             sb.append("Time signature at the start: 4/4\n")
             for (p in sigChanges.sortedBy { it.beat }) sb.append("  time signature change at beat %.2f (bar %.2f): %d/%d\n".format(p.beat, barOf(p.beat), p.num, p.den))
             if (markers.isNotEmpty()) { sb.append("\nMARKERS\n"); for (m in markers.sortedBy { it.beat }) sb.append("  bar %.2f  %s\n".format(barOf(m.beat), m.name)) }
-            sb.append("\nTRACKS (one .wav each, effects of the track included)\n")
+            sb.append("\nTRACKS\n")
             for ((t, has, nid) in rows) if (has) sb.append("  ${t.name}: ${if (t.kind == TrackKind.Audio) "audio track" else "instrument " + (nid?.let { "Zedok $it" } ?: t.pluginPath?.substringAfterLast('/') ?: "none")}${if (t.mute) " (muted in the project)" else ""}\n")
+            if (flpNote.isNotBlank()) sb.append("\nNOTES ON THE FL STUDIO PROJECT\n").append(flpNote).append("\n")
             sb.append("\nWHAT IS NOT IN THIS FOLDER\n")
-            sb.append("Plugin presets and settings cannot be carried over to FL Studio: the audio is the sound as it played here. The master effects are not applied to the separate tracks.\n")
+            sb.append("Plugins, presets and their settings, the mixer, automation and effects cannot be carried over to FL Studio: the .wav files are the sound as it played here. The master effects are not applied to the separate tracks.\n")
             try { File(dir, "README.txt").writeText(sb.toString()) } catch (_: Exception) { }
-            message = "Exported for FL Studio: folder ${dir.name} (${dir.listFiles()?.count { it.extension == "wav" } ?: 0} tracks + MIDI + README) in the Exports folder."
-        })
+            val wavs = dir.listFiles()?.count { it.extension == "wav" } ?: 0
+            message = "Exported for FL Studio: folder ${dir.name} (${if (flp != null) "project, " else ""}$wavs audio files, MIDI, README) in the Exports folder."
+        }
+        if (withAudio) exportAudio(0, 1, base, true, dir, whenDone = { ok -> if (ok) finish() }, stemOut = stems) else finish()
+    }
+
+    /**
+     * The FL Studio project for [exportForFl]: one channel per instrument track that has notes, one audio clip channel per audio track with a rendered stem in [stems], every pattern with its notes,
+     * the playlist, the markers and the time signature changes. Returns the song and the things that did not fit, for the README.
+     */
+    private fun buildFlp(stems: Map<Int, File>, pcFolder: String): Pair<Flp.Song, List<String>> {
+        val warnings = ArrayList<String>()
+        fun rgb(c: androidx.compose.ui.graphics.Color) = c.toArgb() and 0xFFFFFF
+        val instr = tracks.filter { t -> t.kind == TrackKind.Instrument && (patterns.any { notesOf(it, t).isNotEmpty() }) }
+        val chans = ArrayList<Flp.Chan>(); val chanOf = HashMap<Int, Int>()
+        for (t in instr) { chanOf[t.id] = chans.size; chans.add(Flp.Chan(t.name, rgb(t.color))) }
+        val audio = tracks.filter { it.kind == TrackKind.Audio && stems.containsKey(it.id) && !it.mute && it.clips.isNotEmpty() }
+        val audioChan = HashMap<Int, Int>()
+        val folder = pcFolder.trim().replace('/', '\\').trimEnd('\\')
+        for (t in audio) { audioChan[t.id] = chans.size; val fn = stems.getValue(t.id).name; chans.add(Flp.Chan(t.name, rgb(t.color), if (folder.isEmpty()) fn else "$folder\\$fn")) }
+        for (t in tracks) if (t.kind == TrackKind.Audio && t.mute && t.clips.isNotEmpty()) warnings.add("Audio track \"${t.name}\" is muted in the project: it is not in the .flp (its .wav is in the folder).")
+        // every time that goes into the file, in beats, to choose the timebase
+        val beats = ArrayList<Double>()
+        val songLen = songBeats()
+        val pats = patterns.mapIndexed { k, p ->
+            val notes = ArrayList<Flp.Note>()
+            for (t in instr) for (n in notesOf(p, t)) { beats.add(n.start.toDouble()); beats.add(n.length.toDouble()) }
+            Triple(k + 1, p, notes)
+        }
+        for (c in playlist) { beats.add(c.start.toDouble()); beats.add(clipLength(c).toDouble()) }
+        for (m in markers) beats.add(m.beat.toDouble()); for (g in sigChanges) beats.add(g.beat.toDouble())
+        val ppq = Flp.choosePpq(beats)
+        fun tk(b: Float) = Math.round(b.toDouble() * ppq)
+        fun pan(v: Int) = (64 + v * 63.0 / 127).roundToInt().coerceIn(0, 127)
+        fun mod(v: Int) = (128 + v * 127.0 / 127).roundToInt().coerceIn(0, 255)
+        val flpPatterns = pats.map { (id, p, notes) ->
+            for (t in instr) for (n in notesOf(p, t)) notes.add(Flp.Note(chanOf.getValue(t.id), n.pitch, tk(n.start), maxOf(1L, tk(n.length)), n.velocity.coerceIn(1, 127), pan(n.pan), mod(n.cutoff), mod(n.res),
+                (120 + n.fine * 120.0 / 127).roundToInt().coerceIn(0, 240), (64 + n.release * 63.0 / 127).roundToInt().coerceIn(0, 127), n.slide))
+            val auto = PatternMath.length(instr.flatMap { notesOf(p, it) }, null)
+            if (p.fixedLength != null && Math.abs(p.fixedLength!! - auto) > 1e-3f) warnings.add("Pattern \"${p.name}\" has a fixed length of ${p.fixedLength} beats; FL Studio sizes a pattern from its notes (${auto} beats), so it repeats differently when its playlist block is longer.")
+            Flp.Pattern(id, p.name, rgb(p.color), notes)
+        }
+        val idOf = pats.associate { it.second to it.first }
+        val items = ArrayList<Flp.Item>()
+        for (c in playlist) items.add(Flp.Item(idOf.getValue(c.pattern), null, tk(c.start), maxOf(1L, tk(clipLength(c))), c.row.coerceIn(0, Flp.MAX_TRACKS - 1)))
+        var row = (playlist.maxOfOrNull { it.row } ?: -1) + 1
+        for (t in audio) { items.add(Flp.Item(null, audioChan.getValue(t.id), 0, maxOf(1L, tk(songLen)), row.coerceAtMost(Flp.MAX_TRACKS - 1))); row++ }
+        val marks = markers.map { Flp.Marker(tk(it.beat), it.name) } + sigChanges.map { Flp.Marker(tk(it.beat), "${it.num}/${it.den}", it.num to it.den) }
+        if (tempoChanges.isNotEmpty()) warnings.add("The tempo changes are not in the .flp (only the start tempo is).")
+        if (ppq != 96) warnings.add("Some notes sit between the 1/96 beat grid: the project uses the finer 960 ticks per beat timebase (Options > Project general settings > Timebase in FL Studio).")
+        return Flp.Song(projectName, bpm.toDouble(), 4, 4, ppq, chans, flpPatterns, items, marks) to warnings
     }
     private fun DEFAULT_BPM_FOR(b: Float) = b.toDouble().coerceIn(30.0, 300.0)
 
@@ -1804,7 +1863,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
      * Renders to Exports/. [range] 0 = whole project (+2 s tail), 1 = loop region. [format] 0 = WAV 16-bit, 1 = WAV 24-bit, 2 = WAV float,
      * 3 = AAC (.m4a, 256 kbps), 4/5 = FLAC 16/24-bit, 6/7 = MP3 320/192 kbps. [stems]: one file per track instead of the mix.
      */
-    fun exportAudio(range: Int, format: Int, name: String, stems: Boolean, into: File? = null, whenDone: ((Boolean) -> Unit)? = null, level: Int = 0, dither: Int = 0) {
+    fun exportAudio(range: Int, format: Int, name: String, stems: Boolean, into: File? = null, whenDone: ((Boolean) -> Unit)? = null, level: Int = 0, dither: Int = 0, stemOut: MutableMap<Int, File>? = null) {
         val dir = into ?: projectExportsDir() ?: run { message = "No workspace folder."; return }
         if (exporting) return
         val to = if (range == 1) fr(loopBars * 4f)
@@ -1819,6 +1878,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         val jobs: List<Pair<File, Int>> = if (stems) tracks.filter { notesOnTimeline(it).isNotEmpty() || it.clips.isNotEmpty() }
             .map { unique("$base - " + it.name.replace(Regex("[^A-Za-z0-9 _.-]"), "_")) to it.id } else listOf(unique(base) to 0)
         if (jobs.isEmpty()) { message = "No track has anything to export."; return }
+        if (stems) for ((f, id) in jobs) stemOut?.put(id, f)
         exporting = true; message = null
         var levelNote = ""
         Thread {

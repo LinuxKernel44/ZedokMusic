@@ -16,6 +16,9 @@ step() {  # step "name" command...
 }
 step "native tests (DSP, engine golden, presets)" sh native/dsptest/run_all.sh "$FUZZ"
 step "app unit tests (JVM)" ./gradlew -q testDebugUnitTest
+# optional: the FL Studio project writer's sample file read back by PyFLP, an independent parser of FL Studio projects. PyFLP needs Python 3.10 or older:
+#   uv venv --python 3.10 /tmp/pyflp && uv pip install --python /tmp/pyflp/bin/python pyflp && PYFLP_PY=/tmp/pyflp/bin/python tools/test-all.sh
+if [ -n "$PYFLP_PY" ] && [ -f app/build/flp-sample.flp ]; then step "FL Studio project read back by PyFLP" "$PYFLP_PY" tools/check-flp.py app/build/flp-sample.flp; fi
 rm -f "/tmp/zedok-test-$$.log"
 # JVM counts from the JUnit reports
 if ls app/build/test-results/testDebugUnitTest/*.xml >/dev/null 2>&1; then

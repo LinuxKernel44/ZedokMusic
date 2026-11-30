@@ -242,13 +242,21 @@ fun MidiImportDialog(vm: com.zedokmusic.model.DawViewModel, song: com.zedokmusic
 }
 
 @Composable
-fun FlExportDialog(defaultName: String, onExport: (String) -> Unit, onDismiss: () -> Unit) {
+fun FlExportDialog(defaultName: String, onExport: (name: String, pcFolder: String, withAudio: Boolean) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(defaultName) }
+    var pc by remember { mutableStateOf("") }
+    var audio by remember { mutableStateOf(true) }
     AlertDialog(onDismissRequest = onDismiss, containerColor = Zk.panel, title = { Text("Export for FL Studio") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Folder name") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Folder and project name") }, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
-            Text("Creates a folder in this project's Exports with: one 24-bit WAV per track (all from bar 1 and all the same length, so they line up in FL Studio), the arrangement as a .mid file, and a README.txt with the tempo, the time signatures, the markers and the origin of each track. Plugin presets cannot be carried over. This renders every track, so it can take a while.", color = Zk.dim, fontSize = 12.sp)
+            Text("Creates a folder in this project's Exports with: an FL Studio project (.flp) holding the tempo, the patterns with their notes, the playlist, the markers and the audio tracks as clips (each instrument track is an empty Sampler channel: you load your own instrument); the arrangement as a .mid file; a README.txt; and, if ticked below, one 24-bit WAV per track, all from bar 1 and the same length.", color = Zk.dim, fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth().clickable { audio = !audio }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(audio, { audio = it }); Text("Render the audio of every track (needed for audio tracks)", fontSize = 13.sp) }
+            Spacer(Modifier.height(4.dp))
+            OutlinedTextField(pc, { pc = it }, singleLine = true, label = { Text("Folder on your PC (optional)") }, placeholder = { Text("C:\\Music\\My Song") }, modifier = Modifier.fillMaxWidth())
+            Text("Where you will put this folder on the PC. The audio clips of the project then point there; left empty, they point to the file names and FL Studio finds them next to the project.", color = Zk.dim, fontSize = 11.sp)
+            Text("Plugins, presets, the mixer, automation and tempo changes are not carried over.", color = Zk.dim, fontSize = 11.sp)
         }
-    }, confirmButton = { TextButton({ onExport(name); onDismiss() }) { Text("Export") } }, dismissButton = { TextButton(onDismiss) { Text("Cancel") } })
+    }, confirmButton = { TextButton({ onExport(name, pc, audio); onDismiss() }) { Text("Export") } }, dismissButton = { TextButton(onDismiss) { Text("Cancel") } })
 }
