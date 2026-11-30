@@ -83,7 +83,9 @@ object NativeEngine {
     external fun peak(track: Int): Float
     external fun renderToWav(path: String, fromFrame: Long, toFrame: Long, format: Int): Boolean
     /** Renders to WAV (0 16-bit, 1 24-bit, 2 float), FLAC (4 16-bit, 5 24-bit) or MP3 (6 = 320 kbps, 7 = 192 kbps); [track] > 0 = one track only. */
-    external fun renderEncoded(path: String, fromFrame: Long, toFrame: Long, format: Int, track: Int): Boolean
+    external fun renderEncoded(path: String, fromFrame: Long, toFrame: Long, format: Int, track: Int, norm: Int = 0, normTarget: Float = 0f, dither: Int = 0): Boolean
+    /** What the last render did to the level: applied (0/1), gain dB, loudness before, loudness after (LUFS), true peak after (dBTP), limited by the peak ceiling (0/1). */
+    external fun exportInfo(): FloatArray
     /** Renders a single track (a stem); [track] is its engine id. */
     external fun renderTrackToWav(path: String, fromFrame: Long, toFrame: Long, format: Int, track: Int): Boolean
     /** [sampleRate, burst, bufferSize, xruns, avgCallbackUs, maxCallbackUs, latencyMs, exclusive] */

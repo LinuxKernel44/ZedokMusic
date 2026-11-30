@@ -113,7 +113,9 @@ J(jlong, position) { return eng().position(); }
 J(jlong, projectLength) { return eng().projectLength(); }
 J(jfloat, peak, jint track) { return eng().peak(track); }
 // Renders to WAV, FLAC or MP3 (see Engine::renderEncoded for the format codes); [track] > 0 renders a single track (a stem).
-J(jboolean, renderEncoded, jstring path, jlong from, jlong to, jint format, jint track) { return eng().renderEncoded(str(env, path), from, to, format, track); }
+J(jboolean, renderEncoded, jstring path, jlong from, jlong to, jint format, jint track, jint norm, jfloat normTarget, jint dither) { return eng().renderEncoded(str(env, path), from, to, format, track, norm, normTarget, dither); }
+// What the last render did to the level (see Engine::lastExportInfo).
+J(jfloatArray, exportInfo) { float v[6]; eng().lastExportInfo(v); jfloatArray a = env->NewFloatArray(6); env->SetFloatArrayRegion(a, 0, 6, v); return a; }
 // Renders one track on its own (a stem).
 J(jboolean, renderTrackToWav, jstring path, jlong from, jlong to, jint fmt, jint track) {
     return eng().renderToWav(str(env, path), from, to, fmt == 0 ? WavFormat::Pcm16 : fmt == 1 ? WavFormat::Pcm24 : WavFormat::Float32, track);

@@ -1,6 +1,7 @@
 #include "engine.h"
 #include "../../../../native/dsp/lfo.h"
 #include "../../../../native/dsp/curve.h"
+#include "../../../../native/dsp/finalize.h"
 #include "flac_enc.h"
 #include "mp3_enc.h"
 #include <android/log.h>
@@ -699,8 +700,14 @@ bool Engine::renderToWav(const std::string& path, int64_t from, int64_t to, WavF
     std::vector<float> all; if (!renderMix(from, to, onlyTrack, all)) return false;
     return writeWav(path, all, kProjectRate, fmt);
 }
-bool Engine::renderEncoded(const std::string& path, int64_t from, int64_t to, int format, int onlyTrack) {
+bool Engine::renderEncoded(const std::string& path, int64_t from, int64_t to, int format, int onlyTrack, int norm, float normTarget, int dither) {
     std::vector<float> all; if (!renderMix(from, to, onlyTrack, all)) return false;
+    for (int i = 0; i < 6; i++) exportInfo_[i] = i >= 2 && i <= 4 ? -200.f : 0.f;
+    if (onlyTrack == 0 && (norm == 1 || norm == 2)) {   // the level of the whole mix only: stems keep their balance
+        const zdsp::LevelResult r = norm == 1 ? zdsp::normalizePeak(all, kProjectRate, normTarget) : zdsp::normalizeLoudness(all, kProjectRate, normTarget, -1.f);
+        exportInfo_[0] = r.applied ? 1.f : 0.f; exportInfo_[1] = r.gainDb; exportInfo_[2] = r.lufsBefore; exportInfo_[3] = r.lufsAfter; exportInfo_[4] = r.truePeakAfterDb; exportInfo_[5] = r.limitedByPeak ? 1.f : 0.f;
+    }
+    if ((format == 0 || format == 4) && dither >= 1 && dither <= 2) zdsp::quantize(all, 16, (zdsp::Dither)dither, 20241130u, format == 0 ? 32767.0 : 32768.0);
     switch (format) {
         case 0: return writeWav(path, all, kProjectRate, WavFormat::Pcm16);
         case 1: return writeWav(path, all, kProjectRate, WavFormat::Pcm24);

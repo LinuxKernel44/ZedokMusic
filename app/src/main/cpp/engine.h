@@ -299,7 +299,10 @@ public:
     // --- offline render (any thread but the audio thread) ---
     bool renderToWav(const std::string& path, int64_t from, int64_t to, WavFormat fmt, int onlyTrack = 0);
     // Format codes: 0/1/2 = WAV 16/24/float, 4/5 = FLAC 16/24, 6/7 = MP3 320/192 kbps.
-    bool renderEncoded(const std::string& path, int64_t from, int64_t to, int format, int onlyTrack = 0);
+    /** [norm]: 0 none, 1 peak to [normTarget] dBFS, 2 loudness to [normTarget] LUFS (true peak held under -1 dBFS); only for the full mix (onlyTrack == 0). [dither]: 0 off, 1 TPDF, 2 noise-shaped; used for the 16-bit formats. */
+    bool renderEncoded(const std::string& path, int64_t from, int64_t to, int format, int onlyTrack = 0, int norm = 0, float normTarget = 0.f, int dither = 0);
+    /** What the last renderEncoded did to the level: {applied (0/1), gain dB, loudness before (LUFS), loudness after, true peak after (dBTP), limited by the peak ceiling (0/1)}. */
+    void lastExportInfo(float* out6) const { for (int i = 0; i < 6; i++) out6[i] = exportInfo_[i]; }
     bool renderMix(int64_t from, int64_t to, int onlyTrack, std::vector<float>& out);  // onlyTrack > 0: render just that track (a stem); onlyTrack < 0: render track -onlyTrack alone with a neutral fader, pan, width and output (what freezing records)
 
     struct Stats { int sampleRate, burst, bufferSize, xruns; float avgUs, maxUs, latencyMs; bool exclusive; int64_t callbacks; };
@@ -310,6 +313,7 @@ public:
     void onErrorAfterClose(oboe::AudioStream*, oboe::Result) override;
 
 private:
+    float exportInfo_[6] = {0, 0, -200, -200, -200, 0};
     template <class F> void edit(F&& f);  // copy-on-write publish
     void publish(std::shared_ptr<Project> p);
     // --- rendering (real-time safe) ---

@@ -149,7 +149,7 @@ fun DawScreen(vm: DawViewModel) {
         "installers" -> InstallersDialog(vm, { importPicker.launch(arrayOf("*/*")) }, { dialog = null })
         "exportfl" -> FlExportDialog(vm.projectName, { vm.exportForFl(it) }, { dialog = null })
         "exportmidi" -> MidiExportDialog(vm.projectName, { vm.exportMidi(it) }, { dialog = null })
-        "export" -> ExportDialog(vm.loopBars, { r, f, n, st -> vm.exportAudio(r, f, n, st) }, { dialog = null })
+        "export" -> ExportDialog(vm.loopBars, { r, f, n, st, lv, dt -> vm.exportAudio(r, f, n, st, level = lv, dither = dt) }, { dialog = null })
     }
     if (vm.exporting) ExportingDialog()
     if (vm.projectBusy) AlertDialog(onDismissRequest = {}, containerColor = Zk.panel, title = { Text("Opening project…") }, text = { LinearProgressIndicator(Modifier.fillMaxWidth()) }, confirmButton = {})

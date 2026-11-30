@@ -97,7 +97,9 @@ fun MidiDialog(midi: com.zedokmusic.engine.MidiInput, onScan: () -> Unit, onDism
 }
 
 @Composable
-fun ExportDialog(loopBars: Int, onExport: (range: Int, format: Int, name: String, stems: Boolean) -> Unit, onDismiss: () -> Unit) {
+fun ExportDialog(loopBars: Int, onExport: (range: Int, format: Int, name: String, stems: Boolean, level: Int, dither: Int) -> Unit, onDismiss: () -> Unit) {
+    var level by remember { mutableIntStateOf(0) }
+    var dither by remember { mutableIntStateOf(0) }
     var range by remember { mutableIntStateOf(0) }
     var format by remember { mutableIntStateOf(com.zedokmusic.settings.AppSettings.exportFormat.value) }
     var name by remember { mutableStateOf("Mix") }
@@ -128,9 +130,26 @@ fun ExportDialog(loopBars: Int, onExport: (range: Int, format: Int, name: String
             Text("Content", color = Zk.dim, fontSize = 12.sp)
             option("Full mix", !stems) { stems = false }
             option("Each track separately (stems)", stems) { stems = true }
+            if (!stems) {
+                Spacer(Modifier.height(4.dp))
+                Text("Level (full mix)", color = Zk.dim, fontSize = 12.sp)
+                option("As it is", level == 0) { level = 0 }
+                option("Peak to -1 dBFS", level == 1) { level = 1 }
+                option("Loudness -14 LUFS (streaming)", level == 2) { level = 2 }
+                option("Loudness -16 LUFS", level == 3) { level = 3 }
+                option("Loudness -23 LUFS (EBU R128 broadcast)", level == 4) { level = 4 }
+                if (level >= 2) Text("The true peak is kept under -1 dBTP: if the target would pass it, the gain stops there and the message says so.", color = Zk.dim, fontSize = 11.sp)
+            }
+            if (format == 0 || format == 4) {
+                Spacer(Modifier.height(4.dp))
+                Text("Dither (16-bit)", color = Zk.dim, fontSize = 12.sp)
+                option("Off (plain rounding)", dither == 0) { dither = 0 }
+                option("TPDF (flat noise, the usual choice)", dither == 1) { dither = 1 }
+                option("Noise-shaped (noise moved to the highest frequencies)", dither == 2) { dither = 2 }
+            }
             Text("Saved in this project's Exports folder.", color = Zk.dim, fontSize = 11.sp)
         }
-    }, confirmButton = { TextButton({ com.zedokmusic.settings.AppSettings.exportFormat.set(format); onExport(range, format, name, stems); onDismiss() }) { Text("Export") } }, dismissButton = { TextButton(onDismiss) { Text("Cancel") } })
+    }, confirmButton = { TextButton({ com.zedokmusic.settings.AppSettings.exportFormat.set(format); onExport(range, format, name, stems, if (stems) 0 else level, if (format == 0 || format == 4) dither else 0); onDismiss() }) { Text("Export") } }, dismissButton = { TextButton(onDismiss) { Text("Cancel") } })
 }
 
 @Composable

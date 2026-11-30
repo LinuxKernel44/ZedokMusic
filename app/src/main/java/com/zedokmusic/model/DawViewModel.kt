@@ -1670,7 +1670,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         var dir = File(root, base + "_FL"); var n = 2; while (dir.exists()) dir = File(root, base + "_FL ($n)").also { n++ }
         if (!dir.mkdirs()) { message = "Could not create the folder ${dir.name}."; return }
         val rows = tracks.map { t -> Triple(t, notesOnTimeline(t).isNotEmpty() || t.clips.isNotEmpty(), nativeId(t)) }
-        exportAudio(0, 1, base, true, dir) { ok ->
+        exportAudio(0, 1, base, true, dir, whenDone = { ok ->
             if (!ok) return@exportAudio
             val mid = exportMidi(base, dir, quiet = true)
             // the bar a beat falls in, with the time signature changes taken into account (so a change at beat 4 in 4/4 is "bar 2")
@@ -1697,7 +1697,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
             sb.append("Plugin presets and settings cannot be carried over to FL Studio: the audio is the sound as it played here. The master effects are not applied to the separate tracks.\n")
             try { File(dir, "README.txt").writeText(sb.toString()) } catch (_: Exception) { }
             message = "Exported for FL Studio: folder ${dir.name} (${dir.listFiles()?.count { it.extension == "wav" } ?: 0} tracks + MIDI + README) in the Exports folder."
-        }
+        })
     }
     private fun DEFAULT_BPM_FOR(b: Float) = b.toDouble().coerceIn(30.0, 300.0)
 
@@ -1766,7 +1766,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
      * Renders to Exports/. [range] 0 = whole project (+2 s tail), 1 = loop region. [format] 0 = WAV 16-bit, 1 = WAV 24-bit, 2 = WAV float,
      * 3 = AAC (.m4a, 256 kbps), 4/5 = FLAC 16/24-bit, 6/7 = MP3 320/192 kbps. [stems]: one file per track instead of the mix.
      */
-    fun exportAudio(range: Int, format: Int, name: String, stems: Boolean, into: File? = null, whenDone: ((Boolean) -> Unit)? = null) {
+    fun exportAudio(range: Int, format: Int, name: String, stems: Boolean, into: File? = null, whenDone: ((Boolean) -> Unit)? = null, level: Int = 0, dither: Int = 0) {
         val dir = into ?: projectExportsDir() ?: run { message = "No workspace folder."; return }
         if (exporting) return
         val to = if (range == 1) fr(loopBars * 4f)
@@ -1782,13 +1782,17 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
             .map { unique("$base - " + it.name.replace(Regex("[^A-Za-z0-9 _.-]"), "_")) to it.id } else listOf(unique(base) to 0)
         if (jobs.isEmpty()) { message = "No track has anything to export."; return }
         exporting = true; message = null
+        var levelNote = ""
         Thread {
             var done = 0; var err: String? = null; var bytes = 0L
             for ((out, track) in jobs) {
                 try {
                     val wav = if (format == 3) File(getApplication<Application>().cacheDir, "export_tmp.wav") else out
                     val wavFmt = if (format == 3) 0 else format
-                    val ok = e.renderEncoded(wav.absolutePath, 0L, to, wavFmt, track)  // track 0 = the full mix
+                    // track 0 = the full mix; the level options apply to it only (stems keep their balance)
+                    val norm = if (track == 0) ExportLevels.norm(level) else 0
+                    val ok = e.renderEncoded(wav.absolutePath, 0L, to, wavFmt, track, norm, ExportLevels.target(level), dither)
+                    if (ok && track == 0 && norm != 0) levelNote = ExportLevels.describe(e.exportInfo(), norm, ExportLevels.target(level))
                     if (!ok) { err = "Render failed."; break }
                     if (format == 3) { err = AacEncoder.encode(wav, out); wav.delete(); if (err != null) break }
                     done++; bytes += out.length()
@@ -1796,7 +1800,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
             }
             exporting = false
             if (whenDone != null) { whenDone(err == null); if (err != null) message = err; return@Thread }
-            message = if (err == null) (if (done == 1) "Exported ${jobs[0].first.name}" else "Exported $done files") + " (%.1f MB) to Exports".format(bytes / 1048576.0) else err
+            message = if (err == null) (if (done == 1) "Exported ${jobs[0].first.name}" else "Exported $done files") + " (%.1f MB) to Exports".format(bytes / 1048576.0) + levelNote else err
         }.start()
     }
 
@@ -2280,4 +2284,17 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     companion object { const val DEFAULT_BPM = 130f; @Volatile var current: DawViewModel? = null; const val ZOOM_MIN = 4f; const val ZOOM_MAX = 400f }
 
     override fun onCleared() { current = null; stopRecording(); midi.stop(); save(); host.stopAll(); e.pause(); e.stop() }
+}
+
+/** The level choices of the export dialog: 0 none, 1 peak -1 dBFS, 2 loudness -14 LUFS (streaming), 3 loudness -16 LUFS, 4 loudness -23 LUFS (EBU R128 broadcast). */
+object ExportLevels {
+    fun norm(level: Int) = when (level) { 1 -> 1; 2, 3, 4 -> 2; else -> 0 }
+    fun target(level: Int) = when (level) { 1 -> -1f; 2 -> -14f; 3 -> -16f; 4 -> -23f; else -> 0f }
+    /** The sentence added to the "Exported" message: what was done to the level, from [Engine.exportInfo]. */
+    fun describe(info: FloatArray, norm: Int, target: Float): String {
+        if (info.size < 6 || info[0] == 0f) return if (norm == 2) ". Level left as it was: the mix is silent or too short to measure its loudness." else ". Level left as it was: the mix is silent."
+        val gain = "%+.1f dB".format(info[1])
+        return if (norm == 1) ". Level: $gain, peak at %.1f dBFS.".format(target)
+        else ". Level: $gain (%.1f → %.1f LUFS, true peak %.1f dBTP)".format(info[2], info[3], info[4]) + (if (info[5] != 0f) ". The target %.0f LUFS could not be reached without passing -1 dBTP.".format(target) else ".")
+    }
 }
