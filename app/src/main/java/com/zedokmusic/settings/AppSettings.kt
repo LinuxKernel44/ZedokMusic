@@ -93,6 +93,8 @@ object AppSettings {
         if (p.getInt("display.defaults", 0) < 1) p.edit().remove("display.orientation").remove("display.immersive").remove("display.cutout").putInt("display.defaults", 1).apply()
         all.forEach { it.load(p) }
     }
+    fun getString(key: String, def: String = ""): String = sp?.getString(key, def) ?: def
+    fun putString(key: String, v: String) { sp?.edit()?.putString(key, v)?.apply() }
     internal fun save(key: String, v: Int) { sp?.edit()?.putInt(key, v)?.apply() }
     fun resetAll() { all.forEach { it.reset() } }
 }

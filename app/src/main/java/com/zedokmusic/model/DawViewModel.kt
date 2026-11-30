@@ -150,10 +150,38 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onMidi(status: Int, d1: Int, d2: Int) {
         val cmd = status and 0xF0
+        if (cmd == 0xB0) { onController(status and 0x0F, d1, d2); return }
         val only = AppSettings.midiChannel.value
         if (only > 0 && cmd < 0xF0 && (status and 0x0F) != only - 1) return  // channel filter
         val t = selected?.takeIf { it.kind == TrackKind.Instrument } ?: tracks.firstOrNull { it.kind == TrackKind.Instrument } ?: return
         if (cmd == 0x90 && d2 > 0) playKey(t, true, d1, d2) else if (cmd == 0x80 || cmd == 0x90) playKey(t, false, d1, 0)
+    }
+    // ---------- MIDI learn: controllers (CC) drive the master volume, the selected track and the parameters of its plugin ----------
+    var midiMap by mutableStateOf(MidiMap.decode(AppSettings.getString("midi.map"))); private set
+    /** The target waiting for a knob to be moved (MIDI learn), or null. */
+    var learning by mutableStateOf<String?>(null); private set
+    /** The last controller message heard, for the MIDI dialog: "CC 74 on channel 1". */
+    var lastCc by mutableStateOf(""); private set
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    fun startLearn(target: String) { learning = if (learning == target) null else target }
+    fun forgetLink(target: String) { midiMap = MidiMap(midiMap.links).also { it.forget(target) }; saveMidiMap() }
+    fun clearLinks() { midiMap = MidiMap(); saveMidiMap() }
+    private fun saveMidiMap() { AppSettings.putString("midi.map", midiMap.encode()) }
+    private fun onController(ch: Int, cc: Int, value: Int) = main.post {
+        lastCc = "CC $cc on channel ${ch + 1}"
+        val want = learning
+        if (want != null) {
+            midiMap = MidiMap(midiMap.links).also { it.learn(ch, cc, want) }; learning = null; saveMidiMap(); return@post
+        }
+        for (target in midiMap.targets(ch, cc)) {
+            val v = MidiTarget.value(target, value)
+            when {
+                target == MidiTarget.MASTER -> setMaster(v)
+                target == MidiTarget.GAIN -> selected?.let { setGain(it, v) }
+                target == MidiTarget.PAN -> selected?.let { setPan(it, v) }
+                else -> MidiTarget.paramIndex(target)?.let { i -> selected?.takeIf { it.kind == TrackKind.Instrument }?.let { setParam(it, i, v) } }
+            }
+        }
     }
     /** Single entry point for notes played live (MIDI keyboard or on-screen keys): sounds the plugin and, when recording, captures the note. */
     /** Notes held right now by a finger, a MIDI keyboard or a preview: track id * 128 + pitch -> how many. The keyboards light these keys. */

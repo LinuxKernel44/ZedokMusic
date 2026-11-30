@@ -77,7 +77,9 @@ fun TempoDialog(bpm: Float, onChange: (Float) -> Unit, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun MidiDialog(midi: com.zedokmusic.engine.MidiInput, onScan: () -> Unit, onDismiss: () -> Unit) {
+fun MidiDialog(vm: com.zedokmusic.model.DawViewModel, onScan: () -> Unit, onDismiss: () -> Unit) {
+    val midi = vm.midi
+    var showParams by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss, containerColor = Zk.panel, title = { Text("MIDI input") },
         text = {
             Column(Modifier.heightIn(max = dialogListMax(380.dp)).verticalScroll(rememberScrollState())) {
@@ -96,6 +98,32 @@ fun MidiDialog(midi: com.zedokmusic.engine.MidiInput, onScan: () -> Unit, onDism
                     }
                 }
                 if (midi.status.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text(midi.status, color = Zk.dim, fontSize = 12.sp) }
+                Spacer(Modifier.height(14.dp))
+                Text("Knobs and faders (MIDI learn)", color = Zk.text, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                Text("Tap Learn, then move a knob on your keyboard. Track targets follow the selected track.", color = Zk.dim, fontSize = 12.sp)
+                @Composable fun learnRow(label: String, target: String) {
+                    val link = vm.midiMap.of(target); val waiting = vm.learning == target
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(label, color = Zk.text, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                        Text(if (waiting) "move a knob…" else link?.let { "CC ${it.cc}" + if (it.channel >= 0) " ch ${it.channel + 1}" else "" } ?: "", color = if (waiting) Zk.accent else Zk.dim, fontSize = 12.sp)
+                        TextButton({ vm.startLearn(target) }) { Text(if (waiting) "Cancel" else "Learn") }
+                        if (link != null && !waiting) TextButton({ vm.forgetLink(target) }) { Text("Clear") }
+                    }
+                }
+                learnRow("Master volume", com.zedokmusic.model.MidiTarget.MASTER)
+                learnRow("Selected track volume", com.zedokmusic.model.MidiTarget.GAIN)
+                learnRow("Selected track pan", com.zedokmusic.model.MidiTarget.PAN)
+                val inst = vm.selected?.takeIf { it.kind == com.zedokmusic.model.TrackKind.Instrument }
+                if (inst != null) {
+                    OutlinedButton({ showParams = !showParams }) { Text(if (showParams) "Hide plugin parameters" else "Plugin parameters of ${inst.name}") }
+                    if (showParams) vm.loadParams(inst).forEach { learnRow(it.name, com.zedokmusic.model.MidiTarget.param(it.index)) }
+                }
+                // links to plugin parameters that are not shown above (another track, or the list is closed)
+                vm.midiMap.links.filter { com.zedokmusic.model.MidiTarget.paramIndex(it.target) != null && !showParams }.forEach { l ->
+                    Text("Parameter ${com.zedokmusic.model.MidiTarget.paramIndex(l.target)}: CC ${l.cc}", color = Zk.dim, fontSize = 12.sp)
+                }
+                if (vm.lastCc.isNotBlank()) Text("Last heard: ${vm.lastCc}", color = Zk.dim, fontSize = 12.sp)
+                if (vm.midiMap.links.isNotEmpty()) TextButton({ vm.clearLinks() }) { Text("Clear all links") }
             }
         },
         confirmButton = { TextButton(onDismiss) { Text("Close") } })

@@ -138,7 +138,7 @@ fun DawScreen(vm: DawViewModel) {
         "plugins" -> PluginPickerDialog(plugins.filter { it.kind != 2 }, vm.pluginDir()?.path ?: "", { plugins = vm.scanPlugins() }, { vm.addInstrument(it); dialog = null }, { dialog = null })
         "samples" -> SamplePickerDialog(vm.projectSamples(), vm.sharedSamples(), vm.projectSamplesDir()?.path ?: "", { samplePicker.launch(arrayOf("audio/*", "application/octet-stream")) }, { f ->
             val t = vm.selected?.takeIf { it.kind == TrackKind.Audio } ?: vm.addAudioTrack(); if (t != null) vm.importClips(t, listOf(f to vm.playhead.let { Math.floor(it.toDouble()).toFloat() }), "Add clip"); dialog = null }, { dialog = null })
-        "midi" -> MidiDialog(vm.midi, { onScan() }, { dialog = null })
+        "midi" -> MidiDialog(vm, { onScan() }, { dialog = null })
         "tempo" -> TempoDialog(vm.bpm, { vm.changeBpm(it) }, { dialog = null })
         "exports" -> ExportsDialog(vm) { dialog = null }
         "new" -> NameDialog("New project", vm.suggestProjectName(), "Create", "Your current project is saved first.", { vm.newProject(it) }, { dialog = null })
