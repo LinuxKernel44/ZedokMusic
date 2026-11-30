@@ -57,17 +57,22 @@ fun SamplePickerDialog(project: List<File>, shared: List<File>, projectFolder: S
 @Composable
 fun TempoDialog(bpm: Float, onChange: (Float) -> Unit, onDismiss: () -> Unit) {
     var v by remember { mutableFloatStateOf(bpm) }
+    var tapped by remember { mutableStateOf(false) }
+    val tap = remember { com.zedokmusic.model.TapTempo() }
     AlertDialog(onDismissRequest = onDismiss, containerColor = Zk.panel, title = { Text("Tempo") },
         text = {
             Column {
-                Text("%.0f BPM".format(v), fontSize = 28.sp, color = Zk.accent)
+                Text(if (tapped) "%.1f BPM".format(v) else "%.0f BPM".format(v), fontSize = 28.sp, color = Zk.accent)
                 Slider(v, { v = it }, valueRange = 30f..300f, modifier = Modifier.doubleTapReset { v = 120f })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ v = (v - 1).coerceAtLeast(30f) }) { Text("−1") }; OutlinedButton({ v = (v + 1).coerceAtMost(300f) }) { Text("+1") }
+                    // tap along with a song: the average of the last taps (a pause of two seconds starts over)
+                    OutlinedButton({ tap.tap(android.os.SystemClock.elapsedRealtime())?.let { v = Math.round(it * 10f) / 10f; tapped = true } }) { Text("Tap") }
                 }
+                Text("Tap at least twice, in time.", color = Zk.dim, fontSize = 11.sp)
             }
         },
-        confirmButton = { TextButton({ onChange(Math.round(v).toFloat()); onDismiss() }) { Text("OK") } },
+        confirmButton = { TextButton({ onChange(if (tapped) Math.round(v * 10f) / 10f else Math.round(v).toFloat()); onDismiss() }) { Text("OK") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } })
 }
 
