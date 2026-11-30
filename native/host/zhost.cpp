@@ -225,6 +225,7 @@ static void serve(ZkBridge* B, int frames, double rate, int nIn, const std::func
 }
 
 #include "vst2.h"
+#include "clap.h"
 
 // 1 = instrument, 2 = effect, 0 = unknown, from the class's VST3 sub-categories ("Instrument|Synth", "Fx|Reverb"...).
 static int kindOf(const char* sub) {
@@ -242,6 +243,7 @@ static int probe(const char* path, const char* outFile) {
     if (m) {
         typedef bool (*InitFn)(); if (auto init = (InitFn)GetProcAddress(m, "InitDll")) init();
         typedef IPluginFactory* (*FactoryFn)(); auto gf = (FactoryFn)GetProcAddress(m, "GetPluginFactory");
+        if (GetProcAddress(m, "clap_entry")) return clapx::probe(m, path, outFile);
         if (!gf) return vst2::probe(m, outFile);
         if (gf) if (IPluginFactory* fac = gf()) {
             IPluginFactory2* f2 = nullptr; fac->queryInterface(IPluginFactory2::iid, (void**)&f2);
@@ -274,6 +276,7 @@ static int editPlugin(const char* path) {
     if (!m) { MessageBoxA(nullptr, "The plugin could not be loaded.", "ZedokMusic", MB_OK); return 20; }
     typedef bool (*InitFn)(); if (auto init = (InitFn)GetProcAddress(m, "InitDll")) init();
     typedef IPluginFactory* (*FactoryFn)(); auto gf = (FactoryFn)GetProcAddress(m, "GetPluginFactory");
+    if (GetProcAddress(m, "clap_entry")) return clapx::edit(m, path);
     if (!gf) return vst2::edit(m);
     IPluginFactory* fac = gf();
     if (!fac) { MessageBoxA(nullptr, "This is not a VST plugin.", "ZedokMusic", MB_OK); return 21; }
@@ -308,6 +311,7 @@ static int editPlugin(const char* path) {
 
 int main(int argc, char** argv) {
     if (argc >= 3 && !strcmp(argv[1], "--edit")) return editPlugin(argv[2]);
+    if (argc >= 3 && !strcmp(argv[1], "--clapdump")) { HMODULE cm = LoadLibraryA(argv[2]); if (!cm) { printf("LOAD_FAILED\n"); return 20; } return clapx::dump(cm, argv[2]); }
     if (argc >= 4 && !strcmp(argv[1], "--probe")) return probe(argv[2], argv[3]);
     if (argc < 3) { fprintf(stderr, "usage: zhost plugin.vst3 bridge-file\n"); return 2; }
     // --- map the bridge ---
@@ -325,6 +329,7 @@ int main(int argc, char** argv) {
     if (!m) return fail(B, 20, "LoadLibrary failed");
     typedef bool (*InitFn)(); if (auto init = (InitFn)GetProcAddress(m, "InitDll")) init();
     typedef IPluginFactory* (*FactoryFn)(); auto gf = (FactoryFn)GetProcAddress(m, "GetPluginFactory");
+    if (GetProcAddress(m, "clap_entry")) return clapx::run(B, m, argv[1], frames, rate);
     if (!gf) return vst2::run(B, m, frames, rate);
     IPluginFactory* fac = gf();
     TUID cid = {}; bool found = false; char name[64] = "";

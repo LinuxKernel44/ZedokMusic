@@ -30,7 +30,7 @@ object StorageFolder {
     fun prepare(dir: File): String? {
         if (!dir.exists() && !dir.mkdirs()) return "Cannot create ${dir.path}"
         if (!dir.canWrite()) return "ZedokMusic cannot write to ${dir.path}. Choose another folder."
-        listOf("C", "Plugins/VST3", "Plugins/VST2", "Projects", "Samples", "Exports").forEach { File(dir, it).mkdirs() }
+        listOf("C", "Plugins/VST3", "Plugins/VST2", "Plugins/CLAP", "Projects", "Samples", "Exports").forEach { File(dir, it).mkdirs() }
         return null
     }
 }

@@ -1339,6 +1339,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
                 for (f in kids) {
                     if (f.name.startsWith(".")) continue
                     if (f.isFile && f.name.endsWith(".dll", true) && f.path.contains("vst", true)) found.add(f)   // VST2 plugins in a folder with "vst" in its path
+                    else if (f.isFile && f.name.endsWith(".clap", true)) found.add(f)                            // CLAP plugins: the extension is enough
                     else if (f.name.endsWith(".vst3", true)) {
                         val dll = if (f.isFile) f else f.walkTopDown().maxDepth(4).firstOrNull { it.isFile && it.name.endsWith(".vst3", true) && it.path.contains("x86_64-win") }
                         if (dll != null) found.add(dll)
@@ -1354,7 +1355,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     /** 64-bit VST2 plugins are .dll files; every .dll of the usual plugin folders (and of the phone storage, in folders named vst...) is a candidate until a probe says whether it is a plugin. */
     private fun dllCandidates(): List<File> {
         val ws = workspace ?: return storagePlugins.filter { it.name.endsWith(".dll", true) }
-        val dirs = listOf("Plugins/VST2", "Plugins/VST3", "C/Program Files/VSTPlugins", "C/Program Files/Steinberg/VstPlugins", "C/Program Files/Common Files/VST2",
+        val dirs = listOf("Plugins/VST2", "Plugins/VST3", "Plugins/CLAP", "C/Program Files/VSTPlugins", "C/Program Files/Steinberg/VstPlugins", "C/Program Files/Common Files/VST2",
             "C/Program Files/Common Files/Steinberg/VST2", "C/Program Files/Common Files/VST3").map { File(ws, it) }
         val out = ArrayList<File>()
         fun walk(d: File, depth: Int) { d.listFiles()?.sortedBy { it.name.lowercase() }?.forEach { f -> if (f.isFile && f.name.endsWith(".dll", true)) out.add(f) else if (f.isDirectory && depth < 2 && !f.name.endsWith(".vst3", true)) walk(f, depth + 1) } }
@@ -1365,9 +1366,13 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     /** The plugins offered in the pickers: built-in ones and the Windows plugins found, with the type the user chose in the plugin manager (if any) and without the hidden ones. */
     fun scanPlugins(includeHidden: Boolean = false): List<PluginInfo> {
         val out = ArrayList<PluginInfo>(nativePlugins())
+        val clapDirs = workspace?.let { ws -> listOf("Plugins/CLAP", "C/Program Files/Common Files/CLAP").map { File(ws, it) } }.orEmpty()
+        for (c in clapDirs) if (c.isDirectory) c.walkTopDown().maxDepth(3).filter { it.isFile && it.name.endsWith(".clap", true) }.sortedBy { it.name.lowercase() }.forEach { f -> if (out.none { it.path == f.path }) {
+            val detected = kindOfPath(f.path); val ov = pluginOverride(f.path); val hidden = isPluginHidden(f.path)
+            if (!(hidden && !includeHidden)) out.add(PluginInfo(f.nameWithoutExtension, f.path, ov ?: detected, "CLAP", detected, ov != null, hidden)) } }
         for (dir in listOfNotNull(pluginDir(), installedPluginDir())) {
             dir.listFiles()?.sortedBy { it.name.lowercase() }?.forEach { f ->
-                if (!f.name.endsWith(".vst3", true)) return@forEach
+                if (!f.name.endsWith(".vst3", true) && !(f.isFile && f.name.endsWith(".clap", true))) return@forEach
                 val dll = if (f.isFile) f else f.walkTopDown().firstOrNull { it.isFile && it.name.endsWith(".vst3", true) && it.path.contains("x86_64-win") }
                 if (dll != null && out.none { it.path == dll.path }) {
                     val detected = kindOfPath(dll.path); val ov = pluginOverride(dll.path); val hidden = isPluginHidden(dll.path)
@@ -1386,7 +1391,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         }
         for (dll in storagePlugins) {
             if (dll.name.endsWith(".dll", true) || out.any { it.path == dll.path }) continue
-            val name = (if (dll.path.contains("x86_64-win")) dll.parentFile?.parentFile?.parentFile?.name ?: dll.name else dll.name).removeSuffix(".vst3").replace(Regex("\\s*\\((x64|64-?bit)\\)$", RegexOption.IGNORE_CASE), "")
+            val name = (if (dll.name.endsWith(".clap", true)) dll.nameWithoutExtension else if (dll.path.contains("x86_64-win")) dll.parentFile?.parentFile?.parentFile?.name ?: dll.name else dll.name).removeSuffix(".vst3").replace(Regex("\\s*\\((x64|64-?bit)\\)$", RegexOption.IGNORE_CASE), "")
             val detected = kindOfPath(dll.path); val ov = pluginOverride(dll.path); val hidden = isPluginHidden(dll.path)
             if (hidden && !includeHidden) continue
             out.add(PluginInfo(name, dll.path, ov ?: detected, "", detected, ov != null, hidden))

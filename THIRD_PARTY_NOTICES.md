@@ -54,3 +54,8 @@ that is the only change. Credit: "Salamander Grand Piano by Alexander Holm, CC B
 ## stb_vorbis (Ogg Vorbis decoder)
 
 `native/dsp/third_party/stb_vorbis.c` by Sean Barrett (https://github.com/nothings/stb), public domain.
+
+## CLAP headers (CLAP plugin hosting)
+
+The CLAP plugin interface headers by Alexandre Bique and contributors (https://github.com/free-audio/clap, version 1.2.2), under the MIT license (text in
+`native/host/clap_inc/clap/LICENSE`). They are compiled into `zhost.exe` (the Windows-side plugin host that runs under Wine) so that it can host `.clap` plugins.
