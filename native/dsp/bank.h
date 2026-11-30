@@ -164,7 +164,7 @@ private:
         const float pp = clampf(z.pan + nm.pan, -1.f, 1.f), pa = (pp * 0.5f + 0.5f) * 1.5707963f; v.gl = std::cos(pa) * 1.4142136f; v.gr = std::sin(pa) * 1.4142136f;
         v.pos = (double)z.offset; v.stage = z.delay > 0.f ? -1 : 0; v.relScale = nm.relScale; v.noteFine = nm.fine; v.noteCut = nm.cutoff * 2.f;
         v.useF = z.cutoff > 0.f; v.f.reset(); v.fr.reset(); v.looping = z.loop == kLoopContinuous || z.loop == kLoopSustain;
-        if (z.onRelease) { v.gate = false; v.stage = 3; v.env = 1.f; v.relCoef = std::exp(-6.9078f / (std::max(0.002f, z.release) * (float)sr_)); }
+        if (z.onRelease) { v.gate = false; v.looping = false; }   // a release sample plays through (its own attack and sustain), nobody lets go of it
     }
     void tick(Voice& v, float& outL, float& outR) {
         const BankZone& z = *v.z; const BankSample& s = *z.s; const float dt = 1.f / (float)sr_;

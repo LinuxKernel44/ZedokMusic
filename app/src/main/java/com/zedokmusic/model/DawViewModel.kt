@@ -1531,7 +1531,8 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Copies the chosen files into this project's Samples folder (the originals are left where they are). */
     /** Banks the project already has: every .sfz found under its Banks folder (relative path -> file). */
-    fun projectBanks(): List<File> = store?.banks(projectName)?.walkTopDown()?.filter { it.isFile && (it.extension.equals("sfz", true) || it.extension.equals("sf2", true)) }?.sortedBy { it.path }?.toList() ?: emptyList()
+    fun projectBanks(): List<File> = store?.banks(projectName)?.walkTopDown()?.filter { it.isFile && (it.extension.lowercase() in bankExts) }?.sortedBy { it.path }?.toList() ?: emptyList()
+    private val bankExts = setOf("sfz", "sf2", "dspreset")
     var bankImporting by mutableStateOf("")
     /** Copies the folder the user picked (the .sfz files and their samples) into the project's Banks folder, then loads the first .sfz found (or [onMany] gets the list when there are several). */
     fun importBankFolder(t: TrackM, tree: android.net.Uri, onMany: (List<File>) -> Unit) {
@@ -1550,14 +1551,14 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
                     for (c in d.listFiles()) {
                         val n = (c.name ?: continue).replace(Regex("[^A-Za-z0-9 _.()+\\-]"), "_")
                         if (c.isDirectory) copy(c, File(to, n), depth + 1)
-                        else { val ext = n.substringAfterLast('.', "").lowercase(); if (ext !in setOf("sfz", "sf2", "wav", "txt")) continue
+                        else { val ext = n.substringAfterLast('.', "").lowercase(); if (ext !in bankExts + setOf("wav", "txt")) continue
                             if (bytes > 1_500_000_000L) error("the folder is larger than 1.5 GB")
                             cr.openInputStream(c.uri)?.use { i -> File(to, n).outputStream().use { o -> bytes += i.copyTo(o, 1 shl 20) } }; files++ }
                     }
                 }
                 copy(doc, dst, 0)
-                val sfz = dst.walkTopDown().filter { it.isFile && (it.extension.equals("sfz", true) || it.extension.equals("sf2", true)) }.sortedBy { it.path }.toList()
-                if (sfz.isEmpty()) { dst.deleteRecursively(); error("no .sfz or .sf2 file in that folder") }
+                val sfz = dst.walkTopDown().filter { it.isFile && (it.extension.lowercase() in bankExts) }.sortedBy { it.path }.toList()
+                if (sfz.isEmpty()) { dst.deleteRecursively(); error("no .sfz, .sf2 or .dspreset file in that folder") }
                 target = sfz.first(); if (sfz.size > 1) { viewModelScope.launch { onMany(sfz) } }
             } catch (ex: Exception) { err = ex.message ?: "failed" }
             viewModelScope.launch {
