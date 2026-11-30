@@ -130,8 +130,28 @@ class TrackM(val id: Int, name: String, val kind: TrackKind, val color: Color, v
 }
 
 /** One automation breakpoint: [value] is the normalized parameter value (0..1) at [beat]. */
-/** [shape] describes the segment that starts at this point: 0 linear, 1 step (hold), 2 smooth (ease in/out). */
-data class AutoPoint(val beat: Float, val value: Float, val shape: Int = 0)
+/** [shape] describes the segment that starts at this point: 0 line, 1 step (hold), 2 smooth (S), 3 slow start, 4 fast start, 5 sine, 6 double curve; [tension] -1..1 bends it (see AutoCurve). */
+data class AutoPoint(val beat: Float, val value: Float, val shape: Int = 0, val tension: Float = 0f)
+
+/** Same curves as native/dsp/curve.h (drawing and tests; the engine has its own copy). */
+object AutoCurve {
+    val NAMES = listOf("Line", "Step", "Smooth", "Slow", "Fast", "Sine", "Double")
+    fun at(shape: Int, tension: Float, t: Float): Float {
+        val x = t.coerceIn(0f, 1f); val g = Math.pow(2.0, 3.0 * tension.coerceIn(-1f, 1f).toDouble()).toFloat()
+        fun p(a: Float, e: Float) = Math.pow(a.toDouble(), e.toDouble()).toFloat()
+        return when (shape) {
+            1 -> 0f
+            2 -> { val s = x * x * (3f - 2f * x); if (tension == 0f) s else p(s, g) }
+            3 -> p(x, 2f * g)
+            4 -> 1f - p(1f - x, 2f * g)
+            5 -> { val s = 0.5f - 0.5f * Math.cos(Math.PI * x).toFloat(); if (tension == 0f) s else p(s, g) }
+            6 -> if (x < 0.5f) 0.5f * p(2f * x, g) else 1f - 0.5f * p(2f * (1f - x), g)
+            else -> if (tension == 0f) x else p(x, g)
+        }
+    }
+    /** The byte the engine reads (see curve.h): shape in bits 0..2, tension in bits 3..7 (0 = none). */
+    fun byteOf(shape: Int, tension: Float): Byte { val q = Math.round(tension.coerceIn(-1f, 1f) * 15f); return (((if (q == 0) 0 else q + 16) shl 3) or (shape and 7)).toByte() }
+}
 
 /** Automation of one plugin parameter over the timeline (linear between points). */
 /** A tempo-synced LFO driving a parameter: [shape] 0 sine, 1 triangle, 2 saw up, 3 saw down, 4 square, 5 random (sample and hold); [cycles] cycles per beat (1 = one per quarter note);

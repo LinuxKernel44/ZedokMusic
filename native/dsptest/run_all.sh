@@ -14,4 +14,5 @@ g++ -std=c++17 -O2 -I$ST/include -I$ST/source t_stretch.cpp ../../app/src/main/c
 python3 t_slicepts.py
 g++ -std=c++17 -O2 t_pitch.cpp -o /tmp/zpitch && /tmp/zpitch
 g++ -std=c++17 -O2 t_lfo.cpp -o /tmp/zlfo && /tmp/zlfo
+g++ -std=c++17 -O2 t_curve.cpp -o /tmp/zcurve && /tmp/zcurve
 ../presets/build.sh

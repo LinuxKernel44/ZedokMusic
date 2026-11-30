@@ -44,7 +44,7 @@ object AutoClipMath {
             while (tile < limit - 1e-4f) {
                 val tileEnd = min(tile + p.clipLength, limit)
                 val inTile = ArrayList<AutoPoint>()
-                for (q in pts) { val b = tile + max(0f, q.beat); if (b < tileEnd - 1e-4f || (inTile.isEmpty() && q === pts.first() && b < limit - 1e-4f)) inTile.add(AutoPoint(b, q.value, q.shape)) }
+                for (q in pts) { val b = tile + max(0f, q.beat); if (b < tileEnd - 1e-4f || (inTile.isEmpty() && q === pts.first() && b < limit - 1e-4f)) inTile.add(AutoPoint(b, q.value, q.shape, q.tension)) }
                 if (inTile.isNotEmpty()) inTile[inTile.size - 1] = inTile.last().copy(shape = 1)
                 for (q in inTile) { if (out.isNotEmpty() && q.beat <= out.last().beat + 1e-5f) out[out.size - 1] = q else out.add(q) }
                 tile += p.clipLength

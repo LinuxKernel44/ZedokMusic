@@ -1,5 +1,6 @@
 #include "engine.h"
 #include "../../../../native/dsp/lfo.h"
+#include "../../../../native/dsp/curve.h"
 #include "flac_enc.h"
 #include "mp3_enc.h"
 #include <android/log.h>
@@ -934,11 +935,11 @@ static float laneValueAt(const AutoLane& l, int64_t pos) {
     size_t hi = std::upper_bound(l.frames.begin(), l.frames.end(), pos) - l.frames.begin(), lo = hi - 1;
     const double span = (double)(l.frames[hi] - l.frames[lo]);
     if (span <= 0) return l.values[hi];
-    const uint8_t shape = lo < l.shapes.size() ? l.shapes[lo] : 0;
-    if (shape == 1) return l.values[lo];
-    double t = (double)(pos - l.frames[lo]) / span;
-    if (shape == 2) t = t * t * (3.0 - 2.0 * t);
-    return l.values[lo] + (float)((l.values[hi] - l.values[lo]) * t);
+    const uint8_t sb = lo < l.shapes.size() ? l.shapes[lo] : 0;
+    const int shape = zdsp::curveShape(sb);
+    if (shape == zdsp::kCurveStep) return l.values[lo];
+    const float t = zdsp::segmentCurve(shape, zdsp::curveTension(sb), (float)((double)(pos - l.frames[lo]) / span));
+    return l.values[lo] + (l.values[hi] - l.values[lo]) * t;
 }
 // Appends the automation changes for the block starting at [pos]. [last] holds the last value sent per lane (NaN = send now).
 float Engine::peakValue(const AutoLane& l, int64_t pos) const {

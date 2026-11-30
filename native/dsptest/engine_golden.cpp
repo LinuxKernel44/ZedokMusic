@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 #include "../../app/src/main/cpp/engine.h"
+#include "../dsp/curve.h"
 using namespace zedok;
 
 namespace zedok { namespace {
@@ -326,6 +327,24 @@ static int linkChecks() {
     return fails;
 }
 
+// ---- automation segment shapes through the engine (Volume of a Hybrid, a note held for the whole render) ----
+static int curveEngineChecks() {
+    int fails = 0; auto check = [&](const char* what, bool ok, double v) { printf("curve engine: %-68s %s (%.3f)\n", what, ok ? "ok" : "FAILED", v); if (!ok) fails++; };
+    const auto rmsWin = [&](const std::vector<float>& o, double a, double b) { double sum = 0; size_t n = 0; for (size_t i = (size_t)(a * kProjectRate); i < (size_t)(b * kProjectRate) && 2 * i < o.size(); i++, n++) sum += (double)o[2 * i] * o[2 * i]; return std::sqrt(sum / std::max<size_t>(1, n)); };
+    const auto run = [&](uint8_t shapeByte) { auto ep = std::make_unique<Engine>(); Engine& e = *ep; int t = e.addTrack(); e.createNativePlugin(t, "hybrid"); notes(e, t, {{45, 0.0, 3.8, 100}});
+        int vol = -1; for (int i = 0; i < e.paramCount(t); i++) { std::string n, u; float d = 0; int st = 0; if (e.paramInfo(t, i, &n, &u, &d, &st) && n == "Volume") vol = i; }
+        AutoLane l; l.param = vol; l.frames = {0, 2 * kProjectRate}; l.values = {0.2f, 0.9f}; l.shapes = {shapeByte, 0}; e.setAutomation(t, {l});
+        std::vector<float> o; e.renderMix(0, 3 * kProjectRate, 0, o); return o; };
+    const auto line = run(zdsp::curveByte(zdsp::kCurveLine, 0.f)), slow = run(zdsp::curveByte(zdsp::kCurveSlow, 0.f)), fast = run(zdsp::curveByte(zdsp::kCurveFast, 0.f)), step = run(zdsp::curveByte(zdsp::kCurveStep, 0.f)), tens = run(zdsp::curveByte(zdsp::kCurveLine, 0.8f));
+    const double m = 0.9;   // around 0.9 s the line is at 0.2 + 0.7 * 0.45
+    check("slow start is quieter than a line at 0.9 s", rmsWin(slow, 0.8, 1.0) < 0.85 * rmsWin(line, 0.8, 1.0), rmsWin(slow, 0.8, 1.0) / rmsWin(line, 0.8, 1.0));
+    check("fast start is louder than a line at 0.9 s", rmsWin(fast, 0.8, 1.0) > 1.15 * rmsWin(line, 0.8, 1.0), rmsWin(fast, 0.8, 1.0) / rmsWin(line, 0.8, 1.0));
+    check("step holds the first value (quiet) until the second point", rmsWin(step, 1.5, 1.9) < 0.6 * rmsWin(line, 1.5, 1.9), rmsWin(step, 1.5, 1.9) / rmsWin(line, 1.5, 1.9));
+    check("positive tension on a line behaves like a slow start", rmsWin(tens, 0.8, 1.0) < 0.85 * rmsWin(line, 0.8, 1.0), rmsWin(tens, 0.8, 1.0) / rmsWin(line, 0.8, 1.0));
+    check("every shape ends at the same value (the last 0.5 s are alike)", std::fabs(20 * std::log10(rmsWin(slow, 2.3, 2.8) / rmsWin(line, 2.3, 2.8))) < 0.5 && std::fabs(20 * std::log10(rmsWin(fast, 2.3, 2.8) / rmsWin(line, 2.3, 2.8))) < 0.5, 0); (void)m;
+    return fails;
+}
+
 // ---- per-note properties (pan, fine pitch, cutoff, release) through the whole chain: project note -> engine event -> instrument ----
 static void oneNote(Engine& e, const char* plugin, int pitch, double lenSec, int8_t pan, int8_t cutoff, int8_t res, int8_t fine, int8_t release) {
     int t = e.addTrack(); e.createNativePlugin(t, plugin);
@@ -432,6 +451,7 @@ int main(int argc, char** argv) {
     fails += lfoChecks();
     fails += peakChecks();
     fails += linkChecks();
+    fails += curveEngineChecks();
     fails += notePropChecks();
     fails += tempoMapChecks();
     if (mode == "--update") { FILE* f = fopen(file.c_str(), "w"); if (!f) return 2; fputs(table.c_str(), f); fclose(f); printf("wrote %s\n", file.c_str()); }

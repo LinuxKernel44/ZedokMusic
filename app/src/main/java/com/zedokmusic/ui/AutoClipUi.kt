@@ -99,7 +99,10 @@ private fun AutoPlaceBlock(vm: DawViewModel, p: AutoPlaceM, row: Int, ppb: Float
                 for ((i, q) in pts.withIndex()) {
                     val x = tile + q.beat; if (x > len) break
                     if (!started) { path.moveTo(X(x), Y(q.value)); started = true }
-                    else { if (i > 0 && pts[i - 1].shape == 1) path.lineTo(X(x), Y(pts[i - 1].value)); path.lineTo(X(x), Y(q.value)) }
+                    else { val pr = pts[i - 1]
+                        if (pr.shape == 1) { path.lineTo(X(x), Y(pr.value)); path.lineTo(X(x), Y(q.value)) }
+                        else if (pr.shape == 0 && pr.tension == 0f) path.lineTo(X(x), Y(q.value))
+                        else for (k in 1..16) { val u = k / 16f; path.lineTo(X(tile + pr.beat + (q.beat - pr.beat) * u), Y(pr.value + (q.value - pr.value) * AutoCurve.at(pr.shape, pr.tension, u))) } }
                 }
                 tile += cl
             }
@@ -124,6 +127,7 @@ private fun AutoPlaceBlock(vm: DawViewModel, p: AutoPlaceM, row: Int, ppb: Float
 fun AutoClipEditor(vm: DawViewModel, c: AutoClipM, onClose: () -> Unit) {
     var sel by remember(c) { mutableIntStateOf(-1) }
     var rename by remember { mutableStateOf(false) }
+    var snapOn by remember { mutableStateOf(true) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = Zk.bg) {
             Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -136,12 +140,11 @@ fun AutoClipEditor(vm: DawViewModel, c: AutoClipM, onClose: () -> Unit) {
                     Text("Length", color = Zk.dim, fontSize = 11.sp)
                     for ((label, beats) in listOf("1 beat" to 1f, "2" to 2f, "1 bar" to 4f, "2 bars" to 8f, "4 bars" to 16f, "8 bars" to 32f)) LabelButton(label, c.length == beats, w = 68.dp) { vm.setAutoClipLength(c, beats) }
                     Spacer(Modifier.weight(1f))
-                    val cur = c.points.getOrNull(sel)
-                    for ((label, sh) in listOf("Line" to 0, "Step" to 1, "Smooth" to 2)) LabelButton(label, cur?.shape == sh, w = 64.dp) { if (cur != null) { val pts = c.points.toMutableList(); pts[sel] = cur.copy(shape = sh); vm.setAutoClipPoints(c, pts) } }
                 }
+                CurveBar(c.points.getOrNull(sel), snapOn, { snapOn = it }) { np -> val pts = c.points.toMutableList(); pts[sel] = np; vm.setAutoClipPoints(c, pts) }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (c.points.isEmpty()) Text("Tap to add the first point.", color = Zk.dim, fontSize = 12.sp, modifier = Modifier.align(Alignment.Center))
-                    PointsEditor(c, c.points, c.length, c.track.color, sel, { sel = it }, null) { vm.setAutoClipPoints(c, it) }
+                    PointsEditor(c, c.points, c.length, c.track.color, sel, { sel = it }, null, if (snapOn) com.zedokmusic.settings.AppSettings.snapBeats else 0f) { vm.setAutoClipPoints(c, it) }
                 }
                 Text("This curve is placed in the playlist's automation lane. Every placement plays the same curve; to give one placement its own, long-press it and choose Make unique. Points are in beats from the start of a placement; the last point's value holds until the next placement starts.", color = Zk.dim, fontSize = 10.sp)
             }

@@ -34,6 +34,7 @@ fun AutomationView(vm: DawViewModel) {
     var picking by remember { mutableStateOf(false) }
     var pickLfo by remember { mutableStateOf(false) }
     var editClip by remember { mutableStateOf<AutoClipM?>(null) }
+    var snapOn by remember { mutableStateOf(true) }
     var pickPeak by remember { mutableStateOf<TrackM?>(null) }   // a source chosen: the next parameter becomes a peak controller
     var choosingSource by remember { mutableStateOf(false) }
     var linkSrcChoice by remember { mutableStateOf(false) }         // + Link, step 1: which track has the source parameter
@@ -58,10 +59,7 @@ fun AutomationView(vm: DawViewModel) {
         }
         if (lane != null && lane.lfo == null && lane.peak == null && lane.link == null && !lane.fromClips) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (short) 2.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val cur = lane.points.getOrNull(sel)
-            Text(if (cur == null) "Tap a point to choose its curve" else "Curve after the point:", color = Zk.dim, fontSize = 11.sp, modifier = Modifier.weight(1f))
-            listOf("Line" to 0, "Step" to 1, "Smooth" to 2).forEach { (label, sh) ->
-                LabelButton(label, cur?.shape == sh, w = 64.dp) { if (cur != null) { val pts = lane.points.toMutableList(); pts[sel] = cur.copy(shape = sh); vm.setLanePoints(t, lane, pts) } }
-            }
+            CurveBar(cur, snapOn, { snapOn = it }) { np -> val pts = lane.points.toMutableList(); pts[sel] = np; vm.setLanePoints(t, lane, pts) }
         }
         if (t.lanes.size > 1) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (short) 2.dp else 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             t.lanes.take(6).forEach { l -> LabelButton(l.paramName.take(9), l === lane, w = 80.dp) { vm.laneSelected = l } }
@@ -71,7 +69,7 @@ fun AutomationView(vm: DawViewModel) {
         else if (lane.lfo != null) LfoEditor(vm, t, lane)
         else if (lane.peak != null) PeakEditor(vm, t, lane)
         else if (lane.link != null) LinkEditor(vm, t, lane)
-        else LaneEditor(vm, t, lane, sel) { sel = it }
+        else LaneEditor(vm, t, lane, sel, if (snapOn) com.zedokmusic.settings.AppSettings.snapBeats else 0f) { sel = it }
     }
     editClip?.let { AutoClipEditor(vm, it) { editClip = null } }
     if (linkSrcChoice) AlertDialog(onDismissRequest = { linkSrcChoice = false }, containerColor = Zk.panel, title = { Text("Link to a parameter of…") }, text = {
@@ -88,13 +86,14 @@ fun AutomationView(vm: DawViewModel) {
 }
 
 @Composable
-private fun LaneEditor(vm: DawViewModel, t: TrackM, lane: AutoLane, sel: Int, onSelect: (Int) -> Unit) {
+private fun LaneEditor(vm: DawViewModel, t: TrackM, lane: AutoLane, sel: Int, snap: Float, onSelect: (Int) -> Unit) {
     val beats = maxOf(vm.loopBars * 4f, (lane.points.lastOrNull()?.beat ?: 0f) + 1f, 4f)
-    PointsEditor(lane, lane.points, beats, t.color, sel, onSelect, vm.playhead) { vm.setLanePoints(t, lane, it) }
+    PointsEditor(lane, lane.points, beats, t.color, sel, onSelect, vm.playhead, snap) { vm.setLanePoints(t, lane, it) }
 }
 
 @Composable
-internal fun PointsEditor(key: Any, points: List<AutoPoint>, beats: Float, color: androidx.compose.ui.graphics.Color, sel: Int, onSelect: (Int) -> Unit, playhead: Float?, setPoints: (List<AutoPoint>) -> Unit) {
+internal fun PointsEditor(key: Any, points: List<AutoPoint>, beats: Float, color: androidx.compose.ui.graphics.Color, sel: Int, onSelect: (Int) -> Unit, playhead: Float?, snap: Float = 0f, setPoints: (List<AutoPoint>) -> Unit) {
+    fun sb(b: Float) = if (snap > 0f) (Math.round(b / snap) * snap) else b
     var drag by remember(key) { mutableIntStateOf(-1) }
     Canvas(Modifier.fillMaxSize().padding(10.dp)
         .pointerInput(key, beats) {
@@ -107,7 +106,7 @@ internal fun PointsEditor(key: Any, points: List<AutoPoint>, beats: Float, color
                 onTap = { o ->
                     val i = nearest(o)
                     if (i >= 0) onSelect(i)
-                    else { val np = AutoPoint((o.x / size.width * beats).coerceIn(0f, beats), (1f - o.y / size.height).coerceIn(0f, 1f))
+                    else { val np = AutoPoint(sb((o.x / size.width * beats).coerceIn(0f, beats)).coerceIn(0f, beats), (1f - o.y / size.height).coerceIn(0f, 1f))
                         setPoints(points + np); onSelect(points.indexOf(np)) }
                 },
                 onDoubleTap = { o -> val i = nearest(o); if (i >= 0 && points.size > 1) { setPoints(points.filterIndexed { k, _ -> k != i }); onSelect(-1) } },
@@ -122,7 +121,7 @@ internal fun PointsEditor(key: Any, points: List<AutoPoint>, beats: Float, color
                 },
                 onDrag = { change, _ ->
                     if (drag >= 0 && drag < points.size) {
-                        val nb = (change.position.x / size.width * beats).coerceIn(0f, beats); val nv = (1f - change.position.y / size.height).coerceIn(0f, 1f)
+                        val nb = sb((change.position.x / size.width * beats).coerceIn(0f, beats)).coerceIn(0f, beats); val nv = (1f - change.position.y / size.height).coerceIn(0f, 1f)
                         val pts = points.toMutableList(); val moved = points[drag].copy(beat = nb, value = nv); pts[drag] = moved
                         setPoints(pts); drag = points.indexOf(moved); onSelect(drag)  // sorting may reorder
                         change.consume()
@@ -132,6 +131,7 @@ internal fun PointsEditor(key: Any, points: List<AutoPoint>, beats: Float, color
             )
         }
     ) {
+        if (snap > 0f && snap < 1f) { var q = snap; while (q < beats) { val x = q / beats * size.width; drawLine(Zk.panel2.copy(alpha = .5f), Offset(x, 0f), Offset(x, size.height), 1f); q += snap } }
         for (b in 0..beats.toInt()) { val x = b / beats * size.width; drawLine(if (b % 4 == 0) Zk.line else Zk.panel2, Offset(x, 0f), Offset(x, size.height), strokeWidth = if (b % 4 == 0) 2f else 1f) }
         for (q in 0..4) { val y = q / 4f * size.height; drawLine(Zk.panel2, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f) }
         val pts = points
@@ -142,11 +142,9 @@ internal fun PointsEditor(key: Any, points: List<AutoPoint>, beats: Float, color
             path.moveTo(0f, Y(pts.first().value)); path.lineTo(X(pts.first().beat), Y(pts.first().value))
             for (i in 0 until pts.size - 1) {
                 val a0 = pts[i]; val b0 = pts[i + 1]
-                when (a0.shape) {
-                    1 -> { path.lineTo(X(b0.beat), Y(a0.value)); path.lineTo(X(b0.beat), Y(b0.value)) }
-                    2 -> for (k in 1..24) { val u = k / 24f; val e = u * u * (3f - 2f * u); path.lineTo(X(a0.beat + (b0.beat - a0.beat) * u), Y(a0.value + (b0.value - a0.value) * e)) }
-                    else -> path.lineTo(X(b0.beat), Y(b0.value))
-                }
+                if (a0.shape == 1) { path.lineTo(X(b0.beat), Y(a0.value)); path.lineTo(X(b0.beat), Y(b0.value)) }
+                else if (a0.shape == 0 && a0.tension == 0f) path.lineTo(X(b0.beat), Y(b0.value))
+                else for (k in 1..32) { val u = k / 32f; val e = AutoCurve.at(a0.shape, a0.tension, u); path.lineTo(X(a0.beat + (b0.beat - a0.beat) * u), Y(a0.value + (b0.value - a0.value) * e)) }
             }
             path.lineTo(size.width, Y(pts.last().value))
             drawPath(path, color, style = Stroke(width = 4f))
@@ -269,3 +267,21 @@ private fun LinkEditor(vm: DawViewModel, t: TrackM, lane: AutoLane) {
         Text("${lane.paramName} is a function of ${sp.srcName} (${src?.name ?: "the track"}): the source is read between ${(sp.inLo * 100).toInt()}% and ${(sp.inHi * 100).toInt()}%${if (sp.invert) ", inverted" else ""}, bent by the curve, and moves ${lane.paramName} between ${(sp.outLo * 100).toInt()}% and ${(sp.outHi * 100).toInt()}%. The picture is the source (across) against this parameter (up). Delete removes the link.", color = Zk.dim, fontSize = 10.sp)
     }
 }
+
+/** The curve of the segment after the selected point: its shape (7 of them) and its tension. [cur] null = nothing selected. */
+@Composable
+internal fun CurveBar(cur: AutoPoint?, snapOn: Boolean, onSnap: (Boolean) -> Unit, set: (AutoPoint) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScrollSafe(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (cur == null) "Tap a point:" else "Curve after it:", color = Zk.dim, fontSize = 11.sp)
+            AutoCurve.NAMES.forEachIndexed { i, n -> LabelButton(n, cur?.shape == i, w = 62.dp) { if (cur != null) set(cur.copy(shape = i)) } }
+            LabelButton("Snap", snapOn, w = 58.dp) { onSnap(!snapOn) }
+        }
+        if (cur != null && cur.shape != 1) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Tension", color = Zk.dim, fontSize = 11.sp, modifier = Modifier.width(54.dp))
+            Slider(cur.tension, { set(cur.copy(tension = if (Math.abs(it) < 0.06f) 0f else it)) }, Modifier.weight(1f), valueRange = -1f..1f)
+            Text(if (cur.tension == 0f) "none" else "%+.2f".format(cur.tension), color = Zk.text, fontSize = 11.sp, modifier = Modifier.width(48.dp))
+        }
+    }
+}
+private fun Modifier.horizontalScrollSafe(): Modifier = this
