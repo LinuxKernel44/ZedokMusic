@@ -17,7 +17,7 @@ import org.json.JSONObject
  */
 object ProjectFormat {
     /** The format written by this version. 2 = first numbered migration (defaults made explicit: scale, stereo width, view, per-track lists). 3 = a note may carry five more numbers after its velocity (pan, cutoff, resonance, fine pitch, release; a sixth 0/1 for slide). 4 = patterns: the notes of the tracks move into `patterns` (one set of notes per track per pattern) and a `playlist` places them. 5 = tempo changes (`tempoChanges`: [beat, bpm]) and timeline `markers` ({beat, name}). 6 = mixer routing: `buses` ({name, gain, pan, stereo, mute, output}) and per track `output` and `sends` ({bus, gain, pre}); bus references are 1-based positions in `buses`, 0 = the master. */
-    const val CURRENT = 12
+    const val CURRENT = 13
 
     class TooNew(val found: Int) : Exception("This project was saved by a newer version of ZedokMusic (project format $found; this version reads up to $CURRENT). Update the app to open it.")
 
@@ -67,6 +67,7 @@ object ProjectFormat {
         { _ -> },   // 9 -> 10: "scaleSnap": true makes live MIDI / on-screen keyboard notes snap to the project scale: optional key, absent = off
         { _ -> },   // 10 -> 11: an automation lane may carry "peak": [source track position, attack ms, release ms, lo, hi, invert, boost dB] (a peak controller following another track): optional key
         { _ -> },   // 11 -> 12: an automation lane may carry "link": [source track position, source parameter index, its name, in low, in high, out low, out high, invert, curve] (a parameter that follows another one): optional key
+        { _ -> },   // 12 -> 13: "autoClips": {"clips": [{id, name, track position, param name, length, points [[beat, value, shape]]}], "places": [[clip id, start beat, length or -1]]} (automation clips placed in the playlist): optional key; the lanes they drive are rebuilt on load and not saved with the tracks
     )
 
     init { check(steps.size == CURRENT - 1) { "ProjectFormat.CURRENT ($CURRENT) needs ${CURRENT - 1} migration steps, found ${steps.size}" } }

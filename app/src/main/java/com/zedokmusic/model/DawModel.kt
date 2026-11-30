@@ -147,6 +147,8 @@ data class PeakSpec(val source: Int, val attackMs: Float = 5f, val releaseMs: Fl
 data class LinkSpec(val srcTrack: Int, val srcParam: Int, val srcName: String, val inLo: Float = 0f, val inHi: Float = 1f, val outLo: Float = 0f, val outHi: Float = 1f, val invert: Boolean = false, val gamma: Float = 1f)
 
 class AutoLane(val paramName: String, var paramIndex: Int) {
+    /** True while automation clips of the playlist drive this lane: its points are generated from them (see DawViewModel.syncAutoClips) and are not saved with the lane. */
+    var fromClips by androidx.compose.runtime.mutableStateOf(false)
     /** Not null: this lane is a link to another parameter (its points are ignored). */
     var link by androidx.compose.runtime.mutableStateOf<LinkSpec?>(null)
     /** Not null: this lane is a peak controller (its points are ignored). */

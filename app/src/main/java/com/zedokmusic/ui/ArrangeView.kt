@@ -162,7 +162,7 @@ fun ArrangeView(vm: DawViewModel, pxPerBeat: Float, onZoom: (Float) -> Unit, onE
                 } while (ev.changes.any { it.pressed })
             }
         }.verticalScroll(vs).padding(bottom = ScrollBottomPad)) {
-            Column(Modifier.width(HeaderW)) { TimelineHeader(vm); PatternHeader(vm); vm.tracks.forEach { TrackHeader(vm, it, onImport) } ; if (vm.tracks.isEmpty()) EmptyHint(); if (dnd.payload != null) Spacer(Modifier.height(rowH() * 0.8f)) }
+            Column(Modifier.width(HeaderW)) { TimelineHeader(vm); PatternHeader(vm); AutoClipHeader(vm); vm.tracks.forEach { TrackHeader(vm, it, onImport) } ; if (vm.tracks.isEmpty()) EmptyHint(); if (dnd.payload != null) Spacer(Modifier.height(rowH() * 0.8f)) }
             Box(Modifier.weight(1f).horizontalScroll(hs)) {
                 Box(Modifier.width(totalW).pointerInput(ppb, vm.tracks.size, rowHpx) {
                     val lp = viewConfiguration.longPressTimeoutMillis; val slop = viewConfiguration.touchSlop
@@ -194,6 +194,7 @@ fun ArrangeView(vm: DawViewModel, pxPerBeat: Float, onZoom: (Float) -> Unit, onE
                     Column {
                         TimelineLane(vm, totalBeats, ppb)
                         PatternTimeline(vm, totalBeats, ppb)
+                        AutoClipTimeline(vm, totalBeats, ppb)
                         vm.tracks.forEach { t -> TimelineRow(vm, t, totalBeats, ppb, onEdit) }
                         if (dnd.payload != null) NewTrackZone(dnd)
                     }

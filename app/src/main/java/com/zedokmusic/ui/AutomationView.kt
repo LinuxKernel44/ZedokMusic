@@ -33,6 +33,7 @@ fun AutomationView(vm: DawViewModel) {
     val lane = vm.laneSelected?.takeIf { it in t.lanes } ?: t.lanes.firstOrNull()
     var picking by remember { mutableStateOf(false) }
     var pickLfo by remember { mutableStateOf(false) }
+    var editClip by remember { mutableStateOf<AutoClipM?>(null) }
     var pickPeak by remember { mutableStateOf<TrackM?>(null) }   // a source chosen: the next parameter becomes a peak controller
     var choosingSource by remember { mutableStateOf(false) }
     var linkSrcChoice by remember { mutableStateOf(false) }         // + Link, step 1: which track has the source parameter
@@ -51,9 +52,11 @@ fun AutomationView(vm: DawViewModel) {
             LabelButton("+ LFO", false, w = 64.dp) { pickLfo = true; pickPeak = null; picking = true }
             LabelButton("+ Peak", false, w = 70.dp) { choosingSource = true }
             LabelButton("+ Link", false, w = 70.dp) { linkSrcChoice = true }
-            if (lane != null) LabelButton("Delete", false, w = 64.dp) { vm.removeLane(t, lane) }
+            if (lane != null && lane.fromClips) LabelButton("Edit clip", false, w = 80.dp) { vm.autoClips.firstOrNull { it.track === t && it.paramName == lane.paramName }?.let { vm.selectedAutoClip = it; editClip = it } }
+            else if (lane != null && lane.lfo == null && lane.peak == null && lane.link == null && lane.points.size > 1) LabelButton("→ Clip", false, w = 70.dp) { vm.makeClipFromLane(t, lane)?.let { vm.message = "${it.name} is now an automation clip in the playlist (Tracks view); place it again by tapping its row." } }
+            if (lane != null && !lane.fromClips) LabelButton("Delete", false, w = 64.dp) { vm.removeLane(t, lane) }
         }
-        if (lane != null && lane.lfo == null && lane.peak == null && lane.link == null) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (short) 2.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (lane != null && lane.lfo == null && lane.peak == null && lane.link == null && !lane.fromClips) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (short) 2.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val cur = lane.points.getOrNull(sel)
             Text(if (cur == null) "Tap a point to choose its curve" else "Curve after the point:", color = Zk.dim, fontSize = 11.sp, modifier = Modifier.weight(1f))
             listOf("Line" to 0, "Step" to 1, "Smooth" to 2).forEach { (label, sh) ->
@@ -64,11 +67,13 @@ fun AutomationView(vm: DawViewModel) {
             t.lanes.take(6).forEach { l -> LabelButton(l.paramName.take(9), l === lane, w = 80.dp) { vm.laneSelected = l } }
         }
         if (lane == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Tap \"+ Param\" to automate a parameter.", color = Zk.dim, fontSize = 13.sp) }
+        else if (lane.fromClips) Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) { Text("This lane is driven by automation clips of the playlist (Tracks view, automation lane). Tap Edit clip to change the curve: every placement follows it.", color = Zk.dim, fontSize = 13.sp) }
         else if (lane.lfo != null) LfoEditor(vm, t, lane)
         else if (lane.peak != null) PeakEditor(vm, t, lane)
         else if (lane.link != null) LinkEditor(vm, t, lane)
         else LaneEditor(vm, t, lane, sel) { sel = it }
     }
+    editClip?.let { AutoClipEditor(vm, it) { editClip = null } }
     if (linkSrcChoice) AlertDialog(onDismissRequest = { linkSrcChoice = false }, containerColor = Zk.panel, title = { Text("Link to a parameter of…") }, text = {
         Column { vm.tracks.filter { it.pluginState == 2 }.forEach { s -> Text(s.name + if (s === t) " (this one)" else "", color = s.color, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().clickable { linkSrcTrack = s; linkSrcChoice = false }.padding(vertical = 10.dp)) }
             Text("Pick the track that has the knob that will drive this one. The link follows it while you turn it and while it is automated.", color = Zk.dim, fontSize = 12.sp) }
@@ -85,36 +90,41 @@ fun AutomationView(vm: DawViewModel) {
 @Composable
 private fun LaneEditor(vm: DawViewModel, t: TrackM, lane: AutoLane, sel: Int, onSelect: (Int) -> Unit) {
     val beats = maxOf(vm.loopBars * 4f, (lane.points.lastOrNull()?.beat ?: 0f) + 1f, 4f)
-    var drag by remember(lane) { mutableIntStateOf(-1) }
+    PointsEditor(lane, lane.points, beats, t.color, sel, onSelect, vm.playhead) { vm.setLanePoints(t, lane, it) }
+}
+
+@Composable
+internal fun PointsEditor(key: Any, points: List<AutoPoint>, beats: Float, color: androidx.compose.ui.graphics.Color, sel: Int, onSelect: (Int) -> Unit, playhead: Float?, setPoints: (List<AutoPoint>) -> Unit) {
+    var drag by remember(key) { mutableIntStateOf(-1) }
     Canvas(Modifier.fillMaxSize().padding(10.dp)
-        .pointerInput(lane, beats) {
+        .pointerInput(key, beats) {
             val hit = 28.dp.toPx()
             fun toX(b: Float) = b / beats * size.width
             fun toY(v: Float) = (1f - v) * size.height
-            fun nearest(o: Offset): Int = lane.points.indices.minByOrNull { (Offset(toX(lane.points[it].beat), toY(lane.points[it].value)) - o).getDistance() }
-                ?.takeIf { (Offset(toX(lane.points[it].beat), toY(lane.points[it].value)) - o).getDistance() < hit } ?: -1
+            fun nearest(o: Offset): Int = points.indices.minByOrNull { (Offset(toX(points[it].beat), toY(points[it].value)) - o).getDistance() }
+                ?.takeIf { (Offset(toX(points[it].beat), toY(points[it].value)) - o).getDistance() < hit } ?: -1
             detectTapGestures(
                 onTap = { o ->
                     val i = nearest(o)
                     if (i >= 0) onSelect(i)
                     else { val np = AutoPoint((o.x / size.width * beats).coerceIn(0f, beats), (1f - o.y / size.height).coerceIn(0f, 1f))
-                        vm.setLanePoints(t, lane, lane.points + np); onSelect(lane.points.indexOf(np)) }
+                        setPoints(points + np); onSelect(points.indexOf(np)) }
                 },
-                onDoubleTap = { o -> val i = nearest(o); if (i >= 0 && lane.points.size > 1) { vm.setLanePoints(t, lane, lane.points.filterIndexed { k, _ -> k != i }); onSelect(-1) } },
+                onDoubleTap = { o -> val i = nearest(o); if (i >= 0 && points.size > 1) { setPoints(points.filterIndexed { k, _ -> k != i }); onSelect(-1) } },
             )
         }
-        .pointerInput(lane, beats) {
+        .pointerInput(key, beats) {
             val hit = 28.dp.toPx()
             detectDragGestures(
                 onDragStart = { o ->
-                    drag = lane.points.indices.minByOrNull { (Offset(lane.points[it].beat / beats * size.width, (1f - lane.points[it].value) * size.height) - o).getDistance() }
-                        ?.takeIf { (Offset(lane.points[it].beat / beats * size.width, (1f - lane.points[it].value) * size.height) - o).getDistance() < hit } ?: -1
+                    drag = points.indices.minByOrNull { (Offset(points[it].beat / beats * size.width, (1f - points[it].value) * size.height) - o).getDistance() }
+                        ?.takeIf { (Offset(points[it].beat / beats * size.width, (1f - points[it].value) * size.height) - o).getDistance() < hit } ?: -1
                 },
                 onDrag = { change, _ ->
-                    if (drag >= 0 && drag < lane.points.size) {
+                    if (drag >= 0 && drag < points.size) {
                         val nb = (change.position.x / size.width * beats).coerceIn(0f, beats); val nv = (1f - change.position.y / size.height).coerceIn(0f, 1f)
-                        val pts = lane.points.toMutableList(); val moved = lane.points[drag].copy(beat = nb, value = nv); pts[drag] = moved
-                        vm.setLanePoints(t, lane, pts); drag = lane.points.indexOf(moved); onSelect(drag)  // sorting may reorder
+                        val pts = points.toMutableList(); val moved = points[drag].copy(beat = nb, value = nv); pts[drag] = moved
+                        setPoints(pts); drag = points.indexOf(moved); onSelect(drag)  // sorting may reorder
                         change.consume()
                     }
                 },
@@ -124,7 +134,7 @@ private fun LaneEditor(vm: DawViewModel, t: TrackM, lane: AutoLane, sel: Int, on
     ) {
         for (b in 0..beats.toInt()) { val x = b / beats * size.width; drawLine(if (b % 4 == 0) Zk.line else Zk.panel2, Offset(x, 0f), Offset(x, size.height), strokeWidth = if (b % 4 == 0) 2f else 1f) }
         for (q in 0..4) { val y = q / 4f * size.height; drawLine(Zk.panel2, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f) }
-        val pts = lane.points
+        val pts = points
         if (pts.isNotEmpty()) {
             val path = Path()
             fun X(b: Float) = b / beats * size.width
@@ -139,11 +149,10 @@ private fun LaneEditor(vm: DawViewModel, t: TrackM, lane: AutoLane, sel: Int, on
                 }
             }
             path.lineTo(size.width, Y(pts.last().value))
-            drawPath(path, t.color, style = Stroke(width = 4f))
-            pts.forEachIndexed { i, p -> drawCircle(if (i == drag || i == sel) Zk.warn else t.color, if (i == sel) 14f else 11f, Offset(X(p.beat), Y(p.value))) }
+            drawPath(path, color, style = Stroke(width = 4f))
+            pts.forEachIndexed { i, p -> drawCircle(if (i == drag || i == sel) Zk.warn else color, if (i == sel) 14f else 11f, Offset(X(p.beat), Y(p.value))) }
         }
-        val px = vm.playhead.coerceIn(0f, beats) / beats * size.width
-        drawPlayhead(px, Zk.accent, head = true)
+        if (playhead != null) { val px = playhead.coerceIn(0f, beats) / beats * size.width; drawPlayhead(px, Zk.accent, head = true) }
     }
 }
 

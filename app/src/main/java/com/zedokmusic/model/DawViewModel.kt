@@ -419,6 +419,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         t.fx.toList().forEach { removeEffect(t, it) }
         t.frozenFile?.delete()
         if (t.pluginPath != null) { closeEditor(t); host.stop(t.id) }
+        autoPlaces.removeAll { it.clip.track === t }; autoClips.removeAll { it.track === t }; if (selectedAutoClip?.track === t) selectedAutoClip = null
         e.removeTrack(t.id); tracks.remove(t); if (selected == t) selected = tracks.firstOrNull(); dirty = true
     }
     fun importClip(t: TrackM, wav: File, startBeat: Float = 0f): ClipM? {
@@ -1130,6 +1131,82 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         l.link = spec; syncLanes(t); dirty = true
         record("Link", "link${System.identityHashCode(l)}", undo = { l.link = old; syncLanes(t); dirty = true }, redo = { l.link = spec; syncLanes(t); dirty = true })
     }
+    // ---------- automation clips (placed in the playlist, linked like patterns) ----------
+    val autoClips = androidx.compose.runtime.mutableStateListOf<AutoClipM>()
+    val autoPlaces = androidx.compose.runtime.mutableStateListOf<AutoPlaceM>()
+    var selectedAutoClip by mutableStateOf<AutoClipM?>(null)
+    private var autoClipCounter = 0
+    private class AutoSnap(val clips: List<AutoClipM>, val clipState: List<Triple<String, Float, List<AutoPoint>>>, val places: List<Triple<AutoClipM, Float, Float?>>, val lanes: List<Triple<AutoLane, Boolean, List<AutoPoint>>>)
+    private fun captureAuto() = AutoSnap(autoClips.toList(), autoClips.map { Triple(it.name, it.length, it.points.toList()) }, autoPlaces.map { Triple(it.clip, it.start, it.length) },
+        tracks.flatMap { t -> t.lanes.map { l -> Triple(l, l.fromClips, l.points.toList()) } })
+    private fun restoreAuto(s: AutoSnap) {
+        autoClips.clear(); autoClips.addAll(s.clips); s.clips.forEachIndexed { i, c -> val st = s.clipState[i]; c.name = st.first; c.length = st.second; c.points.clear(); c.points.addAll(st.third) }
+        autoPlaces.clear(); autoPlaces.addAll(s.places.map { AutoPlaceM(it.first, it.second, it.third) })
+        if (selectedAutoClip !in autoClips) selectedAutoClip = null
+        for ((l, from, pts) in s.lanes) { l.fromClips = from; if (from.not()) { l.points.clear(); l.points.addAll(pts) } }
+        syncAutoClips(); for (t in tracks) syncLanes(t); dirty = true
+    }
+    /** One undoable change to the automation clips (the snapshot covers clips, placements and the lanes they drive). */
+    private fun autoOp(label: String, key: String? = null, change: () -> Unit) {
+        val before = captureAuto(); change(); val after = captureAuto()
+        syncAutoClips(); dirty = true
+        record(label, key, undo = { restoreAuto(before) }, redo = { restoreAuto(after) })
+    }
+    /** Rebuilds the lanes that automation clips drive from the placements (a lane whose last placement is gone is removed). */
+    fun syncAutoClips() {
+        val by = autoPlaces.groupBy { it.clip.track to it.clip.paramName }
+        for (t in tracks) for (l in t.lanes.toList()) if (l.fromClips && (t to l.paramName) !in by) { t.lanes.remove(l); if (laneSelected == l) laneSelected = null; syncLanes(t) }
+        for ((key, list) in by) {
+            val (t, name) = key; if (t.pluginState != 2 || t !in tracks) continue
+            val pm = loadParams(t).firstOrNull { it.name == name } ?: continue
+            val l = t.lanes.firstOrNull { it.paramIndex == pm.index } ?: AutoLane(name, pm.index).also { t.lanes.add(it) }
+            l.fromClips = true; l.lfo = null; l.peak = null; l.link = null
+            val pts = AutoClipMath.compile(list.map { AutoClipMath.Placed(it.start, it.len(), it.clip.length, it.clip.points.toList()) })
+            l.points.clear(); l.points.addAll(pts); syncLanes(t)
+        }
+    }
+    /** Turns the points of a drawn lane into an automation clip placed where they were: the lane becomes clip-driven. Returns the clip. */
+    fun makeClipFromLane(t: TrackM, l: AutoLane): AutoClipM? {
+        if (l.fromClips || l.lfo != null || l.peak != null || l.link != null || l.points.size < 2) { message = "Draw at least two points first (an LFO, peak or link lane cannot become a clip)."; return null }
+        var made: AutoClipM? = null
+        autoOp("Make automation clip") {
+            val (start, rest) = AutoClipMath.fromLane(l.points.toList())
+            val c = AutoClipM(++autoClipCounter, "${l.paramName} ${autoClips.count { it.track === t && it.paramName == l.paramName } + 1}", t, l.paramName, rest.first)
+            c.points.addAll(rest.second); autoClips.add(c); autoPlaces.add(AutoPlaceM(c, start)); made = c; selectedAutoClip = c
+        }
+        return made
+    }
+    fun placeAutoClip(c: AutoClipM, start: Float) = autoOp("Place automation clip") { autoPlaces.add(AutoPlaceM(c, Math.floor(start.toDouble()).toFloat().coerceAtLeast(0f))); selectedAutoClip = c }
+    fun moveAutoPlace(p: AutoPlaceM, start: Float) { if (p !in autoPlaces) return; val s = start.coerceAtLeast(0f); if (s == p.start) return; autoOp("Move automation clip") { p.start = s } }
+    fun resizeAutoPlace(p: AutoPlaceM, length: Float?) { if (p !in autoPlaces) return; autoOp("Resize automation clip") { p.length = length?.coerceAtLeast(1f)?.takeIf { it != p.clip.length } } }
+    fun duplicateAutoPlace(p: AutoPlaceM) { if (p !in autoPlaces) return; autoOp("Duplicate automation clip") { autoPlaces.add(AutoPlaceM(p.clip, p.start + p.len(), p.length)) } }
+    fun deleteAutoPlace(p: AutoPlaceM) { if (p !in autoPlaces) return; autoOp("Delete automation clip") { autoPlaces.remove(p) } }
+    fun deleteAutoClip(c: AutoClipM) { autoOp("Delete automation clip and its placements") { autoPlaces.removeAll { it.clip === c }; autoClips.remove(c); if (selectedAutoClip === c) selectedAutoClip = null } }
+    /** Gives a placement its own copy of the clip (no longer linked to the others). */
+    fun makeAutoPlaceUnique(p: AutoPlaceM) {
+        if (p !in autoPlaces || autoPlaces.count { it.clip === p.clip } < 2) return
+        autoOp("Make automation clip unique") { val c = AutoClipM(++autoClipCounter, p.clip.name + " (copy)", p.clip.track, p.clip.paramName, p.clip.length); c.points.addAll(p.clip.points); autoClips.add(c); autoPlaces.remove(p); autoPlaces.add(AutoPlaceM(c, p.start, p.length)); selectedAutoClip = c }
+    }
+    fun setAutoClipPoints(c: AutoClipM, pts: List<AutoPoint>) {
+        val sorted = pts.sortedBy { it.beat }.map { it.copy(beat = it.beat.coerceIn(0f, c.length), value = it.value.coerceIn(0f, 1f)) }
+        if (sorted == c.points.toList()) return
+        autoOp("Edit automation clip", "acp${c.id}") { c.points.clear(); c.points.addAll(sorted) }
+    }
+    fun setAutoClipLength(c: AutoClipM, length: Float) { val len = length.coerceAtLeast(1f); if (len == c.length) return; autoOp("Automation clip length", "acl${c.id}") { c.length = len; val keep = c.points.filter { it.beat <= len }; c.points.clear(); c.points.addAll(keep) } }
+    fun renameAutoClip(c: AutoClipM, name: String) { val n = name.trim().take(40); if (n.isEmpty() || n == c.name) return; autoOp("Rename automation clip") { c.name = n } }
+    private fun autoClipsJson() = JSONObject().put("clips", JSONArray().also { a -> autoClips.forEach { c -> a.put(JSONObject().put("id", c.id).put("name", c.name).put("track", tracks.indexOf(c.track)).put("param", c.paramName).put("length", c.length.toDouble())
+        .put("points", JSONArray().also { pa -> c.points.forEach { p -> pa.put(JSONArray().put(p.beat.toDouble()).put(p.value.toDouble()).put(p.shape)) } })) } })
+        .put("places", JSONArray().also { a -> autoPlaces.forEach { p -> a.put(JSONArray().put(p.clip.id).put(p.start.toDouble()).put(p.length?.toDouble() ?: -1.0)) } })
+    private fun loadAutoClips(o: JSONObject?) {
+        autoClips.clear(); autoPlaces.clear(); selectedAutoClip = null; autoClipCounter = 0
+        if (o == null) return
+        val ca = o.optJSONArray("clips") ?: return; val byId = HashMap<Int, AutoClipM>()
+        for (k in 0 until ca.length()) { val x = ca.getJSONObject(k); val tr = tracks.getOrNull(x.optInt("track", -1)) ?: continue
+            val c = AutoClipM(x.getInt("id"), x.optString("name", "Clip"), tr, x.getString("param"), x.optDouble("length", 4.0).toFloat().coerceAtLeast(1f))
+            val pa = x.optJSONArray("points"); if (pa != null) for (q in 0 until pa.length()) pa.getJSONArray(q).let { p -> c.points.add(AutoPoint(p.getDouble(0).toFloat(), p.getDouble(1).toFloat(), p.optInt(2, 0))) }
+            autoClips.add(c); byId[c.id] = c; autoClipCounter = maxOf(autoClipCounter, c.id) }
+        o.optJSONArray("places")?.let { pl -> for (k in 0 until pl.length()) { val x = pl.getJSONArray(k); val c = byId[x.getInt(0)] ?: continue; autoPlaces.add(AutoPlaceM(c, x.getDouble(1).toFloat(), x.optDouble(2, -1.0).toFloat().takeIf { it > 0f })) } }
+    }
     private fun putLanePoints(t: TrackM, l: AutoLane, pts: List<AutoPoint>) { l.points.clear(); l.points.addAll(pts); syncLanes(t); dirty = true }
     fun setLanePoints(t: TrackM, l: AutoLane, pts: List<AutoPoint>) {
         val before = l.points.toList(); val after = pts.sortedBy { it.beat }
@@ -1170,6 +1247,9 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     }
     /** Re-applies saved values once the plugin is up (matching by name, so a plugin update that shifts indices stays safe). */
     private fun applyPending(t: TrackM) {
+        try { applyPendingInner(t) } finally { if (autoPlaces.any { it.clip.track === t }) syncAutoClips() }   // the lanes that automation clips drive exist once the plugin is up
+    }
+    private fun applyPendingInner(t: TrackM) {
         pendingStates.remove(t.id)?.let { (preset, st) -> t.presetName = preset; st.forEach { (k, x) -> t.states[k] = x; sendPluginState(t, k, x) } }
         val lanes = pendingLanes.remove(t.id)
         val pending = pendingParams.remove(t.id)
@@ -1511,6 +1591,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         root.put("sigChanges", JSONArray().also { a -> sigChanges.forEach { a.put(JSONArray().put(it.beat.toDouble()).put(it.num).put(it.den)) } })
         root.put("tempoChanges", JSONArray().also { a -> tempoChanges.forEach { a.put(JSONArray().put(it.beat.toDouble()).put(it.bpm.toDouble())) } })
             .put("markers", JSONArray().also { a -> markers.forEach { a.put(JSONObject().put("beat", it.beat.toDouble()).put("name", it.name)) } })
+        if (autoClips.isNotEmpty()) root.put("autoClips", autoClipsJson())
         root.put("patterns", pats).put("currentPattern", currentPattern?.id ?: 1)
             .put("playlist", JSONArray().also { a -> playlist.forEach { c -> a.put(JSONObject().put("pattern", c.pattern.id).put("start", c.start.toDouble()).put("row", c.row).also { o -> c.length?.let { o.put("length", it.toDouble()) } }) } })
         try { f.parentFile?.mkdirs(); f.writeText(root.toString(1)) } catch (ex: Exception) { message = "Could not save the project: ${ex.message}" }
@@ -1523,7 +1604,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     private fun noteJson(n: NoteM) = JSONArray().put(n.pitch).put(n.start.toDouble()).put(n.length.toDouble()).put(n.velocity).also { r -> if (n.hasProps) r.put(n.pan).put(n.cutoff).put(n.res).put(n.fine).put(n.release).put(if (n.slide) 1 else 0) }
     private fun noteFrom(n: JSONArray) = NoteM(n.getInt(0), n.getDouble(1).toFloat(), n.getDouble(2).toFloat(), n.getInt(3), n.optInt(4, 0), n.optInt(5, 0), n.optInt(6, 0), n.optInt(7, 0), n.optInt(8, 0), n.optInt(9, 0) != 0)
     private fun paramsJson(t: TrackM) = JSONArray().also { a -> t.paramOverrides.forEach { (i, v) -> t.paramNames[i]?.let { nm -> a.put(JSONArray().put(nm).put(v.toDouble())) } } }
-    private fun lanesJson(t: TrackM) = JSONArray().also { a -> t.lanes.forEach { l -> a.put(JSONObject().put("param", l.paramName).also { o -> l.link?.let { s -> o.put("link", JSONArray().put(tracks.indexOfFirst { x -> x.id == s.srcTrack }).put(s.srcParam).put(s.srcName).put(s.inLo.toDouble()).put(s.inHi.toDouble()).put(s.outLo.toDouble()).put(s.outHi.toDouble()).put(s.invert).put(s.gamma.toDouble())) } }.also { o -> l.peak?.let { s -> o.put("peak", JSONArray().put(tracks.indexOfFirst { x -> x.id == s.source }).put(s.attackMs.toDouble()).put(s.releaseMs.toDouble()).put(s.lo.toDouble()).put(s.hi.toDouble()).put(s.invert).put(s.boostDb.toDouble())) } }.also { o -> l.lfo?.let { s -> o.put("lfo", JSONArray().put(s.shape).put(s.cycles.toDouble()).put(s.depth.toDouble()).put(s.center.toDouble()).put(s.phase.toDouble())) } }.put("points", JSONArray().also { pa -> l.points.forEach { p -> pa.put(JSONArray().put(p.beat.toDouble()).put(p.value.toDouble()).put(p.shape)) } })) } }
+    private fun lanesJson(t: TrackM) = JSONArray().also { a -> t.lanes.filter { !it.fromClips }.forEach { l -> a.put(JSONObject().put("param", l.paramName).also { o -> l.link?.let { s -> o.put("link", JSONArray().put(tracks.indexOfFirst { x -> x.id == s.srcTrack }).put(s.srcParam).put(s.srcName).put(s.inLo.toDouble()).put(s.inHi.toDouble()).put(s.outLo.toDouble()).put(s.outHi.toDouble()).put(s.invert).put(s.gamma.toDouble())) } }.also { o -> l.peak?.let { s -> o.put("peak", JSONArray().put(tracks.indexOfFirst { x -> x.id == s.source }).put(s.attackMs.toDouble()).put(s.releaseMs.toDouble()).put(s.lo.toDouble()).put(s.hi.toDouble()).put(s.invert).put(s.boostDb.toDouble())) } }.also { o -> l.lfo?.let { s -> o.put("lfo", JSONArray().put(s.shape).put(s.cycles.toDouble()).put(s.depth.toDouble()).put(s.center.toDouble()).put(s.phase.toDouble())) } }.put("points", JSONArray().also { pa -> l.points.forEach { p -> pa.put(JSONArray().put(p.beat.toDouble()).put(p.value.toDouble()).put(p.shape)) } })) } }
     private fun fxJson(list: List<TrackM>) = JSONArray().also { a -> list.forEach { f -> a.put(JSONObject().put("plugin", f.pluginPath).put("name", f.name).put("bypass", f.bypass).put("params", paramsJson(f)).put("lanes", lanesJson(f)).put("preset", f.presetName).put("nstate", JSONObject(f.states.toMap()))) } }
     /** Saved parameter values and automation, applied once the plugin is up (see applyPending). */
     private fun readPluginState(t: TrackM, o: JSONObject) {
@@ -1576,6 +1657,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         loop = false; ppbValue = 44f; arrangeX = 0; arrangeY = 0; rollX = 0; rollY = -1; viewRevision++
         tempoChanges.clear(); markers.clear(); sigChanges.clear(); bpm = DEFAULT_BPM; rebuildTempo(false); scaleRoot = 0; scaleType = 2; scaleSnap = false; loopBars = 4; masterGain = 1f; e.setMasterGain(1f); masterStereo = 0f; e.setMasterWidth(1f); applyLoop()
         pendingLanes.clear(); pendingParams.clear(); pendingStates.clear()
+        autoClips.clear(); autoPlaces.clear(); selectedAutoClip = null
         e.seek(0); playhead = 0f; selected = null; laneSelected = null; dirty = false
     }
     /** The name pre-filled when creating or saving a project (the user can type anything else). */
@@ -1921,6 +2003,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
             }
             loadFx(null, root.optJSONArray("masterFx"))
             loadPatterns(root)
+            loadAutoClips(root.optJSONObject("autoClips"))
             selected = tracks.firstOrNull()
         } catch (ex: Exception) { android.util.Log.e("Zedok", "project load failed", ex); message = "Could not open the saved project: ${ex.message}" }
         dirty = false
