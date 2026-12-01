@@ -1,0 +1,58 @@
+# ZedokMusic 1.0.0 — release plan
+
+Decision of 2026-12-01: leave the alpha and ship a stable **1.0.0**, prepared carefully. No video track and no MPE in 1.0.
+1.0.0 is not published until every **blocker** below is ticked. State of each line at 0.92.0-alpha (2026-12-01).
+
+Legend: **[me]** = I can do it and verify it; **[you]** = needs your hands, ears or another device; ✅ done and verified, ⬜ not done, ⚠️ partly.
+
+## A. Blockers (nothing ships with these open)
+
+| # | Item | Who | State |
+|---|---|---|---|
+| A1 | `tools/test-all.sh` fully green (native DSP, engine golden, presets, JVM) | me | ✅ 2026-12-01: 196 JVM tests, native tests ok. Re-run on the release commit. |
+| A2 | The **release APK itself** is the one tested on the phone (not only the debug build): install it over the previous alpha, open a project, play, export, save, reopen | me | ⬜ |
+| A3 | **Upgrade path**: the 1.0.0 APK installs over 0.92.0-alpha and over an old alpha (same signing key since 0.1.0 — checked: same SHA-256 certificate on 0.1.0 and 0.92.0), `versionCode` higher, projects of every format 1…15 still open (17 witness projects in `app/src/test/resources/projects`) | me | ⚠️ key and witnesses ✅; install-over on the phone ⬜ |
+| A4 | **Fresh install** on a clean state (`pm clear`): first launch, permissions, workspace folder, the installer flow for Windows plugins, no crash | me | ⬜ |
+| A5 | **Listening test**: nothing has ever been checked by ear. Presets of the 8 native plugins, a mix with effects, export WAV/FLAC/MP3/AAC, the mastering helper. Report anything that crackles, clips or sounds wrong | you | ⬜ |
+| A6 | **FL Studio opens the exported .flp** (the open point since 0.86.0): open it with its WAV files beside it and tell me FL's exact message if it refuses or shows something wrong. If it cannot be tested, the FLP export ships labelled "experimental" | you | ⬜ |
+| A7 | **A second device** (different phone / Android version): audio output, MIDI, storage permissions with `targetSdk 28`. If there is none, the release notes say "tested on one device (Galaxy S10, Android 12)" | you | ⬜ |
+| A8 | **No known crash** open: a pass with `adb logcat` over a long session (30 min of use, many plugins, many edits) with no `FATAL`, no ANR | me | ⬜ |
+| A9 | **Data safety**: autosave and backup work, a project is never lost by an import, an export or a crash (kill the app during a save and reopen) | me | ⬜ |
+
+## B. Release content (what 1.0.0 says it is)
+
+| # | Item | Who | State |
+|---|---|---|---|
+| B1 | **README rewritten for a stable release**: the status line says "alpha (0.8.0)" and *Known limitations* is stale (says "VST3 only, no VST2, no CLAP", "USB and Bluetooth MIDI untested…"). New short README at the top (what it is, install, first steps, limits that are true today); the long per-version feature log moves to `docs/CHANGELOG.md` | me | ⬜ |
+| B2 | **Honest "what is not verified" list** in the release notes: FLP in FL Studio (until A6), MIDI learn / clock in / MIDI out (USB and Bluetooth) never driven by real hardware, Wine plugins only those tried, one device | me | ⬜ |
+| B3 | **Licences**: `THIRD_PARTY_NOTICES.md` checked line by line against what the APK actually contains (Wine, Box64, DXVK, Oboe, SoundTouch LGPL, LAME, stb_vorbis, CLAP headers, Salamander CC-BY attribution shown in the app) and LGPL relinking note for `libsoundtouch.so` | me | ⚠️ file exists, not re-audited |
+| B4 | **In-app help** (roadmap 10.2): a Help entry with the first steps and the list of file formats / limits | me | ⬜ |
+| B5 | **Version naming**: `versionName "1.0.0"`, tag `v1.0.0`, GitHub release **not** marked pre-release, `versionCode` 143 or more; the updater (`updPre`) must offer 1.0.0 to alpha users and, afterwards, only stable releases by default | me | ⬜ (the updater already orders by numbers: 1.0.0 > 0.92.0-alpha, to be confirmed by a test) |
+| B6 | **Release notes** (FR + EN): what is new since the alphas, upgrade advice (back up projects), known limits, how to report a bug (Settings → diagnostic text already exists) | me | ⬜ |
+| B7 | Sample projects (roadmap 10.5, "projets témoins"): 2 or 3 small demo projects that open from a menu | me | ⬜ |
+
+## C. Quality passes (should be done; each is bounded)
+
+| # | Item | Who | State |
+|---|---|---|---|
+| C1 | **Performance** (roadmap 10.1): CPU of the engine with 8 native plugins + 2 Wine hosts, memory after a long session, project load time; document the safe limits | me | ⬜ |
+| C2 | **Touch targets and layout** (10.4): portrait and landscape, small and big screens (emulated), every dialog scrolls and keeps its buttons visible (the MIDI dialog is tight in landscape) | me | ⬜ |
+| C3 | **Settings → reset** and the first-run defaults reviewed (orientation, immersive, latency) | me | ⬜ |
+| C4 | **Keyboard shortcuts** (10.3) for a physical keyboard: only if time; not a blocker | me | ⬜ |
+| C5 | Dead or half-finished UI removed (anything that says "alpha", "not done yet", a button that does nothing) | me | ⬜ |
+| C6 | Static pass: `./gradlew lint` errors, no `TODO`/`FIXME` left in user paths, strings reviewed (UI stays US English) | me | ⬜ |
+
+## D. Release day sequence
+
+1. Freeze: no feature work after A–C are done; only fixes.
+2. `versionName "1.0.0"`, `versionCode` bump, README/CHANGELOG/NOTICES final, commit.
+3. `tools/test-all.sh` (full, not `--fast`) on that commit.
+4. Build the **release** APK with the release key; `apksigner verify` shows the same certificate SHA-256 as 0.1.0 (`2bedf7a2…aa13`).
+5. Install it over 0.92.0-alpha on the phone, run the A2 checklist once more on exactly that APK.
+6. Tag `v1.0.0`, `gh release create v1.0.0` (not a pre-release) with the APK and `SHA256SUMS`; download it again and `sha256sum -c`.
+7. Confirm the in-app updater on an older alpha sees 1.0.0 and installs it.
+8. Tell you what was and was not verified, in plain words.
+
+## E. After 1.0.0 (not in 1.0)
+
+Video track and MPE (declined for now), FLP palliers (tempo automation, mixer inserts, audio clip edits), Kontakt format, native Android CLAP, more SFZ opcodes, soft takeover for MIDI learn, MIDI in/out on real hardware, the remaining roadmap leftovers.
