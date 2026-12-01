@@ -31,4 +31,11 @@ class MidiParserTest {
         p.feed(byteArrayOf(0, 0x90.toByte(), 60, 100, 0x7F), 1, 3)
         assertEquals(listOf(Triple(0x90, 60, 100)), out)
     }
+    @Test fun songPositionIsReadAndRealtimeIsReported() {
+        val out = ArrayList<Triple<Int, Int, Int>>(); val rt = ArrayList<Int>(); val p = MidiParser { s, a, b -> out.add(Triple(s, a, b)) }; p.onRealtime = { rt.add(it) }
+        val b = intArrayOf(0xF2, 0x10, 0x01, 0xF8, 0x90, 60, 0xF8, 100, 0xFA).map { it.toByte() }.toByteArray()
+        p.feed(b, 0, b.size)
+        assertEquals(listOf(Triple(0xF2, 0x10, 0x01), Triple(0x90, 60, 100)), out); assertEquals(listOf(0xF8, 0xF8, 0xFA), rt)
+    }
+    @Test fun songPositionIsNotRunningStatus() = assertEquals(listOf(Triple(0xF2, 1, 2)), parse(0xF2, 1, 2, 3, 4))
 }

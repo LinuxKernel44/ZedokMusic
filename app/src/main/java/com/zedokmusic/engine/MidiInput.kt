@@ -27,20 +27,22 @@ class MidiParser(private val onMessage: (status: Int, d1: Int, d2: Int) -> Unit)
     private val data = IntArray(2)
     private var n = 0
     private var inSysEx = false
+    /** Realtime bytes (clock 0xF8, start 0xFA, continue 0xFB, stop 0xFC…) when someone listens; they never disturb a message being read. */
+    var onRealtime: ((Int) -> Unit)? = null
 
     fun feed(b: ByteArray, offset: Int, count: Int) {
         for (i in offset until offset + count) {
             val v = b[i].toInt() and 0xFF
             when {
-                v >= 0xF8 -> {}                                   // realtime (clock, active sensing…): never interrupts a message
+                v >= 0xF8 -> onRealtime?.invoke(v)               // realtime (clock, active sensing…): never interrupts a message
                 v == 0xF0 -> { inSysEx = true; status = 0 }
                 v == 0xF7 -> { inSysEx = false; status = 0 }
-                v >= 0x80 -> { if (!inSysEx) { status = if (v >= 0xF0) 0 else v; n = 0 } }
+                v >= 0x80 -> { if (!inSysEx) { status = if (v == 0xF2) 0xF2 else if (v >= 0xF0) 0 else v; n = 0 } }
                 inSysEx || status == 0 -> {}
                 else -> {
                     data[n++] = v
                     val need = if ((status and 0xF0) == 0xC0 || (status and 0xF0) == 0xD0) 1 else 2
-                    if (n >= need) { onMessage(status, data[0], if (need == 2) data[1] else 0); n = 0 }  // running status keeps `status`
+                    if (n >= need) { onMessage(status, data[0], if (need == 2) data[1] else 0); n = 0; if (status == 0xF2) status = 0 }  // running status keeps `status` (not for song position)
                 }
             }
         }
@@ -60,6 +62,8 @@ class MidiInput(private val ctx: Context, private val onMessage: (status: Int, d
     var status by mutableStateOf("")
     /** Whether newly plugged (and already present) devices are opened automatically. */
     var autoConnect: () -> Boolean = { true }
+    /** Realtime bytes (clock, start, stop) with their arrival time, called on the MIDI thread. */
+    var onRealtime: ((Int, Long) -> Unit)? = null
 
     private val callback = object : MidiManager.DeviceCallback() {
         override fun onDeviceAdded(info: MidiDeviceInfo) { refresh(); if (autoConnect()) connect(info) }
@@ -91,7 +95,7 @@ class MidiInput(private val ctx: Context, private val onMessage: (status: Int, d
             if (dev == null) { status = "Could not open ${nameOf(info)}"; return@openDevice }
             val port = dev.openOutputPort(0)
             if (port == null) { dev.close(); status = "${nameOf(info)} has no readable port"; return@openDevice }
-            val parser = MidiParser { s, a, b -> handler.post { onMessage(s, a, b) } }
+            val parser = MidiParser { s, a, b -> handler.post { onMessage(s, a, b) } }.also { p -> p.onRealtime = { r -> onRealtime?.invoke(r, System.nanoTime()) } }
             port.connect(object : MidiReceiver() { override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) { parser.feed(msg, offset, count) } })
             open[info.id] = dev; status = "Connected: ${nameOf(info)}"; refresh()
         }, handler)
@@ -132,7 +136,7 @@ class MidiInput(private val ctx: Context, private val onMessage: (status: Int, d
             val info = dev.info
             if (info.outputPortCount == 0) { dev.close(); status = "${d.name} has no readable port"; return@openBluetoothDevice }
             val port = dev.openOutputPort(0)
-            val parser = MidiParser { s, a, b -> handler.post { onMessage(s, a, b) } }
+            val parser = MidiParser { s, a, b -> handler.post { onMessage(s, a, b) } }.also { p -> p.onRealtime = { r -> onRealtime?.invoke(r, System.nanoTime()) } }
             port?.connect(object : MidiReceiver() { override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) { parser.feed(msg, offset, count) } })
             open[info.id] = dev; d.connected = true; status = "Connected: ${d.name}"
         }, handler)

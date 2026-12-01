@@ -99,6 +99,11 @@ fun MidiDialog(vm: com.zedokmusic.model.DawViewModel, onScan: () -> Unit, onDism
                 }
                 if (midi.status.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text(midi.status, color = Zk.dim, fontSize = 12.sp) }
                 Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth().clickable { com.zedokmusic.settings.AppSettings.syncIn.set(!com.zedokmusic.settings.AppSettings.syncIn.on) }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(com.zedokmusic.settings.AppSettings.syncIn.on, { com.zedokmusic.settings.AppSettings.syncIn.set(it) }); Text("Follow the clock of the connected device (tempo, start / stop, position)", fontSize = 13.sp)
+                }
+                if (com.zedokmusic.settings.AppSettings.syncIn.on) Text(if (vm.syncBpm > 0f) "Clock heard: ${"%.1f".format(vm.syncBpm)} BPM" else "No clock heard yet. Press play on the other device.", color = Zk.dim, fontSize = 12.sp)
+                Spacer(Modifier.height(14.dp))
                 Text("MIDI out", color = Zk.text, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 Text("Sends the song's clock and start / stop, and notes, to a USB synth, drum machine or other device.", color = Zk.dim, fontSize = 12.sp)
                 val out = vm.midiOut

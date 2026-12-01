@@ -150,12 +150,29 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onMidi(status: Int, d1: Int, d2: Int) {
         val cmd = status and 0xF0
+        if (status == 0xF2) { if (AppSettings.syncIn.on) seekBeat(((d1 and 0x7F) or ((d2 and 0x7F) shl 7)) / 4f); return }
         if (cmd == 0xB0) { onController(status and 0x0F, d1, d2); return }
         val only = AppSettings.midiChannel.value
         if (only > 0 && cmd < 0xF0 && (status and 0x0F) != only - 1) return  // channel filter
         val t = selected?.takeIf { it.kind == TrackKind.Instrument } ?: tracks.firstOrNull { it.kind == TrackKind.Instrument } ?: return
         if (cmd == 0x90 && d2 > 0) playKey(t, true, d1, d2) else if (cmd == 0x80 || cmd == 0x90) playKey(t, false, d1, 0)
     }
+    // ---------- MIDI clock in: follow another device (tempo from the clock, start / stop / song position) ----------
+    private val clockIn = ClockIn()
+    private var clockBeat = 0
+    /** The tempo heard on the clock, 0 when none. */
+    var syncBpm by mutableFloatStateOf(0f); private set
+    private fun onRealtime(b: Int, nanos: Long) {
+        if (!AppSettings.syncIn.on) return
+        when (b) {
+            0xF8 -> clockIn.tick(nanos)?.let { v -> if (++clockBeat % 4 == 0) main.post { syncBpm = v; if (Math.abs(v - bpm) >= 0.3f) applyBpm(Math.round(v * 10f) / 10f) } }
+            0xFA -> main.post { clockIn.reset(); clockBeat = 0; e.pause(); e.seek(0); e.play(); playing = e.isPlaying() }
+            0xFB -> main.post { if (!e.isPlaying()) e.play(); playing = e.isPlaying() }
+            0xFC -> main.post { e.pause(); playing = false; syncBpm = 0f; clockIn.reset() }
+        }
+    }
+    init { midi.onRealtime = { b, t -> onRealtime(b, t) } }
+
     // ---------- MIDI out: clock, transport and the notes of the selected track ----------
     val midiOut = com.zedokmusic.engine.MidiOut(app)
     private var outCache: Triple<Int, Long, List<NoteM>>? = null

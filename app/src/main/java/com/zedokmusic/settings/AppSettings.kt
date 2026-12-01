@@ -48,6 +48,7 @@ object AppSettings {
     // MIDI
     val midiAuto = b("midi.auto", true)
     val midiChannel = s("midi.channel", 0)         // 0 = all, 1..16
+    val syncIn = b("midiin.sync", false)           // follow the MIDI clock, start / stop and song position of a connected device
     val outClock = b("midiout.clock", true)        // MIDI out: clock, start / stop and song position while the song plays
     val outNotes = b("midiout.notes", false)       // MIDI out: the notes of the selected instrument track (playing and live)
     val outChannel = s("midiout.channel", 1)       // 1..16
