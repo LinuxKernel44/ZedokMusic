@@ -174,7 +174,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     init { midi.onRealtime = { b, t -> onRealtime(b, t) } }
 
     // ---------- MIDI out: clock, transport and the notes of the selected track ----------
-    val midiOut = com.zedokmusic.engine.MidiOut(app)
+    val midiOut = com.zedokmusic.engine.MidiOut(app) { midi.openWithInput() }
     private var outCache: Triple<Int, Long, List<NoteM>>? = null
     private val outDriver = com.zedokmusic.engine.MidiOutDriver(midiOut, { e.isPlaying() }, { e.position() }, { tm.beat(it) }, { tm.frames(it.toFloat()) },
         loopEnd = { if (!songMode) currentPattern?.let { patternLength(it).toDouble() } else if (loop) loopBars * 4.0 else null },

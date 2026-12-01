@@ -105,10 +105,10 @@ fun MidiDialog(vm: com.zedokmusic.model.DawViewModel, onScan: () -> Unit, onDism
                 if (com.zedokmusic.settings.AppSettings.syncIn.on) Text(if (vm.syncBpm > 0f) "Clock heard: ${"%.1f".format(vm.syncBpm)} BPM" else "No clock heard yet. Press play on the other device.", color = Zk.dim, fontSize = 12.sp)
                 Spacer(Modifier.height(14.dp))
                 Text("MIDI out", color = Zk.text, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                Text("Sends the song's clock and start / stop, and notes, to a USB synth, drum machine or other device.", color = Zk.dim, fontSize = 12.sp)
+                Text("Sends the song's clock and start / stop, and notes, to a USB or Bluetooth synth, drum machine or other device.", color = Zk.dim, fontSize = 12.sp)
                 val out = vm.midiOut
-                LaunchedEffect(Unit) { out.refresh() }
-                if (out.devices.isEmpty()) Text("No device that can receive MIDI is plugged in.", color = Zk.dim, fontSize = 12.sp)
+                LaunchedEffect(midi.status) { out.refresh() }
+                if (out.devices.isEmpty()) Text("No device that can receive MIDI. Plug in a USB one, or connect a Bluetooth one in the list above first: it then shows up here.", color = Zk.dim, fontSize = 12.sp)
                 out.devices.forEach { n ->
                     Row(Modifier.fillMaxWidth().clickable { vm.chooseMidiOut(if (out.connectedName == n) null else n) }.padding(vertical = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text(n, color = Zk.text, modifier = Modifier.weight(1f)); Text(if (out.connectedName == n) "sending (tap to stop)" else "tap to send here", color = if (out.connectedName == n) Zk.accent else Zk.dim, fontSize = 12.sp)

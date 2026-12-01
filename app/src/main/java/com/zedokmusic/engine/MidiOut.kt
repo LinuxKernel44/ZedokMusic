@@ -15,10 +15,11 @@ import com.zedokmusic.model.MidiSync
 import com.zedokmusic.model.NoteM
 
 /** USB MIDI output: opens the first input port of a device (the port that receives data from us). Sending is safe from any thread. */
-class MidiOut(private val ctx: Context) {
+class MidiOut(private val ctx: Context, private val shared: () -> List<Pair<String, MidiDevice>> = { emptyList() }) {
     private val handler = Handler(Looper.getMainLooper())
     private val mm = ctx.getSystemService(Context.MIDI_SERVICE) as MidiManager?
     private var dev: MidiDevice? = null
+    private var owned = true      // false when the device belongs to MIDI input (Bluetooth): it is not closed here
     @Volatile private var port: MidiInputPort? = null
     /** Devices that can receive MIDI. */
     val devices = mutableStateListOf<String>()
@@ -31,10 +32,17 @@ class MidiOut(private val ctx: Context) {
     fun refresh() {
         val m = mm ?: return
         devices.clear(); for (i in m.devices) if (i.inputPortCount > 0) devices.add(nameOf(i))
+        for ((n, _) in shared()) if (n !in devices) devices.add(n)
     }
     fun connect(name: String) {
         val m = mm ?: return
         disconnect()
+        shared().firstOrNull { it.first == name }?.let { (_, d) ->      // already open for input (Bluetooth): use its input port
+            val p = d.openInputPort(0)
+            if (p == null) { status = "$name has no port to send to"; return }
+            dev = d; owned = false; port = p; connectedName = name; status = "Sending to $name"; return
+        }
+        owned = true
         val info = m.devices.firstOrNull { it.inputPortCount > 0 && nameOf(it) == name } ?: run { status = "$name is not plugged in."; return }
         m.openDevice(info, { d ->
             if (d == null) { status = "Could not open $name"; return@openDevice }
@@ -43,7 +51,7 @@ class MidiOut(private val ctx: Context) {
             dev = d; port = p; connectedName = name; status = "Sending to $name"
         }, handler)
     }
-    fun disconnect() { val p = port; port = null; runCatching { p?.close() }; runCatching { dev?.close() }; dev = null; connectedName = null }
+    fun disconnect() { val p = port; port = null; runCatching { p?.close() }; if (owned) runCatching { dev?.close() }; dev = null; owned = true; connectedName = null }
 
     /** Sends [bytes] at [nanoTime] (System.nanoTime() clock; 0 = now). */
     fun send(bytes: ByteArray, nanoTime: Long = 0L) { runCatching { port?.send(bytes, 0, bytes.size, nanoTime) } }

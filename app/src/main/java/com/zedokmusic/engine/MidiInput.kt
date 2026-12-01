@@ -70,6 +70,9 @@ class MidiInput(private val ctx: Context, private val onMessage: (status: Int, d
         override fun onDeviceRemoved(info: MidiDeviceInfo) { open.remove(info.id)?.close(); refresh() }
     }
 
+    /** Open devices that can also receive MIDI (a connected Bluetooth keyboard or synth, for example): MIDI out reuses them instead of opening the device a second time. */
+    fun openWithInput(): List<Pair<String, MidiDevice>> = open.values.filter { it.info.inputPortCount > 0 }.map { nameOf(it.info) to it }
+
     fun start() {
         val m = mm ?: run { status = "This device has no MIDI support."; return }
         m.registerDeviceCallback(callback, handler)
@@ -134,8 +137,8 @@ class MidiInput(private val ctx: Context, private val onMessage: (status: Int, d
         m.openBluetoothDevice(bt, { dev ->
             if (dev == null) { status = "Could not connect to ${d.name}"; return@openBluetoothDevice }
             val info = dev.info
-            if (info.outputPortCount == 0) { dev.close(); status = "${d.name} has no readable port"; return@openBluetoothDevice }
-            val port = dev.openOutputPort(0)
+            if (info.outputPortCount == 0 && info.inputPortCount == 0) { dev.close(); status = "${d.name} has no MIDI port"; return@openBluetoothDevice }
+            val port = if (info.outputPortCount > 0) dev.openOutputPort(0) else null    // a device that only receives (a synth module) is kept open for MIDI out
             val parser = MidiParser { s, a, b -> handler.post { onMessage(s, a, b) } }.also { p -> p.onRealtime = { r -> onRealtime?.invoke(r, System.nanoTime()) } }
             port?.connect(object : MidiReceiver() { override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) { parser.feed(msg, offset, count) } })
             open[info.id] = dev; d.connected = true; status = "Connected: ${d.name}"
