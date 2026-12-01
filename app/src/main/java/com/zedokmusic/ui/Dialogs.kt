@@ -99,6 +99,29 @@ fun MidiDialog(vm: com.zedokmusic.model.DawViewModel, onScan: () -> Unit, onDism
                 }
                 if (midi.status.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text(midi.status, color = Zk.dim, fontSize = 12.sp) }
                 Spacer(Modifier.height(14.dp))
+                Text("MIDI out", color = Zk.text, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                Text("Sends the song's clock and start / stop, and notes, to a USB synth, drum machine or other device.", color = Zk.dim, fontSize = 12.sp)
+                val out = vm.midiOut
+                LaunchedEffect(Unit) { out.refresh() }
+                if (out.devices.isEmpty()) Text("No device that can receive MIDI is plugged in.", color = Zk.dim, fontSize = 12.sp)
+                out.devices.forEach { n ->
+                    Row(Modifier.fillMaxWidth().clickable { vm.chooseMidiOut(if (out.connectedName == n) null else n) }.padding(vertical = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(n, color = Zk.text, modifier = Modifier.weight(1f)); Text(if (out.connectedName == n) "sending (tap to stop)" else "tap to send here", color = if (out.connectedName == n) Zk.accent else Zk.dim, fontSize = 12.sp)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().clickable { com.zedokmusic.settings.AppSettings.outClock.set(!com.zedokmusic.settings.AppSettings.outClock.on) }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(com.zedokmusic.settings.AppSettings.outClock.on, { com.zedokmusic.settings.AppSettings.outClock.set(it) }); Text("Clock and start / stop", fontSize = 13.sp)
+                }
+                Row(Modifier.fillMaxWidth().clickable { com.zedokmusic.settings.AppSettings.outNotes.set(!com.zedokmusic.settings.AppSettings.outNotes.on) }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(com.zedokmusic.settings.AppSettings.outNotes.on, { com.zedokmusic.settings.AppSettings.outNotes.set(it) }); Text("Notes of the selected instrument track", fontSize = 13.sp)
+                }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Channel ${com.zedokmusic.settings.AppSettings.outChannel.value}", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    TextButton({ com.zedokmusic.settings.AppSettings.outChannel.set((com.zedokmusic.settings.AppSettings.outChannel.value + 14) % 16 + 1) }) { Text("−") }
+                    TextButton({ com.zedokmusic.settings.AppSettings.outChannel.set(com.zedokmusic.settings.AppSettings.outChannel.value % 16 + 1) }) { Text("+") }
+                }
+                if (out.status.isNotBlank()) Text(out.status, color = Zk.dim, fontSize = 12.sp)
+                Spacer(Modifier.height(14.dp))
                 Text("Knobs and faders (MIDI learn)", color = Zk.text, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 Text("Tap Learn, then move a knob on your keyboard. Track targets follow the selected track.", color = Zk.dim, fontSize = 12.sp)
                 @Composable fun learnRow(label: String, target: String) {

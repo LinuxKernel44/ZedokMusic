@@ -156,6 +156,32 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         val t = selected?.takeIf { it.kind == TrackKind.Instrument } ?: tracks.firstOrNull { it.kind == TrackKind.Instrument } ?: return
         if (cmd == 0x90 && d2 > 0) playKey(t, true, d1, d2) else if (cmd == 0x80 || cmd == 0x90) playKey(t, false, d1, 0)
     }
+    // ---------- MIDI out: clock, transport and the notes of the selected track ----------
+    val midiOut = com.zedokmusic.engine.MidiOut(app)
+    private var outCache: Triple<Int, Long, List<NoteM>>? = null
+    private val outDriver = com.zedokmusic.engine.MidiOutDriver(midiOut, { e.isPlaying() }, { e.position() }, { tm.beat(it) }, { tm.frames(it.toFloat()) },
+        loopEnd = { if (!songMode) currentPattern?.let { patternLength(it).toDouble() } else if (loop) loopBars * 4.0 else null },
+        clockOn = { AppSettings.outClock.on },
+        notesOf = {
+            if (!AppSettings.outNotes.on) null else {
+                val t = selected?.takeIf { it.kind == TrackKind.Instrument }
+                if (t == null) null else {
+                    val now = System.currentTimeMillis(); val c = outCache
+                    if (c != null && c.first == t.id && now - c.second < 250) t.id to c.third
+                    else (try { notesOnTimeline(t) } catch (_: Exception) { c?.third ?: emptyList() }).let { outCache = Triple(t.id, now, it); t.id to it }
+                }
+            }
+        },
+        channel = { AppSettings.outChannel.value - 1 })
+    fun chooseMidiOut(name: String?) {
+        AppSettings.putString("midiout.name", name ?: "")
+        if (name == null) midiOut.disconnect() else midiOut.connect(name)
+    }
+    private fun startMidiOut() {
+        midiOut.refresh(); AppSettings.getString("midiout.name").takeIf { it.isNotBlank() }?.let { midiOut.connect(it) }
+        outDriver.start()
+    }
+
     // ---------- MIDI learn: controllers (CC) drive the master volume, the selected track and the parameters of its plugin ----------
     var midiMap by mutableStateOf(MidiMap.decode(AppSettings.getString("midi.map"))); private set
     /** The target waiting for a knob to be moved (MIDI learn), or null. */
@@ -208,6 +234,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         val hk = t.id * 128 + pitch.coerceIn(0, 127)
         if (on) liveHeld[hk] = (liveHeld[hk] ?: 0) + 1 else (liveHeld[hk] ?: 0).let { c -> if (c <= 1) liveHeld.remove(hk) else liveHeld[hk] = c - 1 }
         e.liveNote(t.id, on, pitch, if (velocity > 0) velocity else 100)
+        if (AppSettings.outNotes.on && midiOut.connected && t == selected) midiOut.send(byteArrayOf(((if (on) 0x90 else 0x80) or (AppSettings.outChannel.value - 1)).toByte(), pitch.coerceIn(0, 127).toByte(), (if (on) (if (velocity > 0) velocity else 100).coerceIn(1, 127) else 0).toByte()))
         if (!recording || !recMidi || recTrack != t || !e.isPlaying()) return
         if (on) openNotes[pitch] = playhead to velocity.coerceIn(1, 127)
         else openNotes.remove(pitch)?.let { (st, v) -> addNote(t, pitch, st, maxOf(0.0625f, playhead - st), v) }
@@ -342,7 +369,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         e.setTempo(bpm.toDouble())
         engineOk = e.start()
         midi.autoConnect = { AppSettings.midiAuto.on }
-        midi.start()
+        midi.start(); startMidiOut()
         if (!engineOk) message = "Audio output could not be started."
         load()
         viewModelScope.launch { ticker() }
@@ -2489,7 +2516,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object { const val DEFAULT_BPM = 130f; @Volatile var current: DawViewModel? = null; const val ZOOM_MIN = 4f; const val ZOOM_MAX = 400f }
 
-    override fun onCleared() { current = null; stopRecording(); midi.stop(); save(); host.stopAll(); e.pause(); e.stop() }
+    override fun onCleared() { current = null; stopRecording(); midi.stop(); outDriver.stop(); midiOut.disconnect(); save(); host.stopAll(); e.pause(); e.stop() }
 }
 
 /** The level choices of the export dialog: 0 none, 1 peak -1 dBFS, 2 loudness -14 LUFS (streaming), 3 loudness -16 LUFS, 4 loudness -23 LUFS (EBU R128 broadcast). */
