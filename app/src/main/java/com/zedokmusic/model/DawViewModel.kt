@@ -2147,7 +2147,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         if (autoClips.isNotEmpty()) root.put("autoClips", autoClipsJson())
         root.put("patterns", pats).put("currentPattern", currentPattern?.id ?: 1)
             .put("playlist", JSONArray().also { a -> playlist.forEach { c -> a.put(JSONObject().put("pattern", c.pattern.id).put("start", c.start.toDouble()).put("row", c.row).also { o -> c.length?.let { o.put("length", it.toDouble()) } }) } })
-        try { f.parentFile?.mkdirs(); f.writeText(root.toString(1)) } catch (ex: Exception) { message = "Could not save the project: ${ex.message}" }
+        try { AtomicWrite.text(f, root.toString(1)) } catch (ex: Exception) { message = "Could not save the project: ${ex.message}" }
     }
 
     /** A bus as saved: its 1-based position in the bus list (engine ids change from one session to the next), 0 = the master. */
@@ -2432,7 +2432,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
         val vals = JSONArray()
         for (p in params) { val v = paramValue(t, p.index); if (Math.abs(v - p.default) > 1e-4f) vals.put(JSONArray().put(p.index).put(v.toDouble())) }
         val o = JSONObject().put("format", 1).put("plugin", t.pluginName).put("params", params.size).put("values", vals)
-        return try { dir.mkdirs(); File(dir, "$safe.zpreset").writeText(o.toString()); message = "Preset \"$safe\" saved in this project."; true } catch (ex: Exception) { message = "Could not save the preset: ${ex.message}"; false }
+        return try { dir.mkdirs(); AtomicWrite.text(File(dir, "$safe.zpreset"), o.toString()); message = "Preset \"$safe\" saved in this project."; true } catch (ex: Exception) { message = "Could not save the preset: ${ex.message}"; false }
     }
     fun deletePreset(f: File) { f.delete() }
     /** Bumped when parameters change behind the sliders' back (a preset was loaded) so the parameter list re-reads them. */
@@ -2559,7 +2559,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
             loadPatterns(root)
             loadAutoClips(root.optJSONObject("autoClips"))
             selected = tracks.firstOrNull()
-        } catch (ex: Exception) { android.util.Log.e("Zedok", "project load failed", ex); message = "Could not open the saved project: ${ex.message}" }
+        } catch (ex: Exception) { android.util.Log.e("Zedok", "project load failed", ex); formatLocked = true; dirty = false; viewDirty = false; message = "Could not open the saved project: ${ex.message}. It is left untouched and nothing is saved over it; File → Project info & backups restores an earlier copy." }
         dirty = false
     }
 

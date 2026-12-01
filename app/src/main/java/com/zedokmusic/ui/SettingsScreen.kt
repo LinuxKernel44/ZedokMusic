@@ -304,7 +304,7 @@ private fun fmt(b: Long) = if (b >= 1L shl 30) "%.1f GB".format(b / 1073741824.0
     if (r != null && phase != Phase.UpToDate) ActionRow("Version ${r.version} is available", "${"%.1f".format(r.apkSize / 1048576.0)} MB. See what's new, download and install.", "Details", onClick = onShowUpdate)
     ActionRow("Check for updates", "Asks GitHub for the newest release. Nothing about you is sent.", "Check now", enabled = phase != Phase.Checking && phase != Phase.Downloading) { Updater.check(silent = false) }
     SwitchRow("Check automatically", "Looks once a day when the app starts. It never downloads or installs without you.", AppSettings.updAuto)
-    SwitchRow("Include pre-releases", "All versions so far are alpha builds, so keep this on to receive them.", AppSettings.updPre)
+    SwitchRow("Include pre-releases", "Also offers test builds (alpha, beta) before they are final. Off by default: you get stable releases only.", AppSettings.updPre)
     if (Updater.skipped.isNotEmpty()) ActionRow("Skipped version", "${Updater.skipped} is hidden from automatic checks.", "Show again") { Updater.skipped = "" }
 }
 
@@ -360,7 +360,7 @@ private fun shareDiagnostics(ctx: Context, vm: DawViewModel) {
 /** Applies the Display settings to the activity window: keep-awake, orientation and full screen. */
 @Composable
 fun DisplaySettingsEffect(playing: Boolean) {
-    val activity = LocalContext.current as? android.app.Activity ?: return
+    val activity = androidx.activity.compose.LocalActivity.current ?: return
     val cut = AppSettings.ignoreCutout.on
     val keep = AppSettings.keepOn.value; val orient = AppSettings.orientation.value; val full = AppSettings.immersive.on
     DisposableEffect(keep, playing) {

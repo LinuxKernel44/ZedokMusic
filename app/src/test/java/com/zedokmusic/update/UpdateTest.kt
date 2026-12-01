@@ -41,4 +41,21 @@ class UpdateTest {
         assertEquals(h2, ReleaseParser.pick("[" + release("v1.0.0") + "]", true) { sums }!!.sha256)
         assertNull(ReleaseParser.pick("[" + release("v1.0.0") + "]", true)!!.sha256)
     }
+
+    @Test fun oneOhOhIsNewerThanEveryAlpha() {
+        val old = Version.parse("0.92.0-alpha")!!; val v1 = Version.parse("v1.0.0")!!
+        assertTrue(v1 > old); assertTrue(Version.parse("1.0.1")!! > v1); assertTrue(Version.parse("1.1.0")!! > Version.parse("1.0.9")!!); assertTrue(old < Version.parse("0.100.0-alpha")!!)
+    }
+
+    @Test fun anAlphaUserIsOfferedTheStableOneOhOhEvenWithoutPreReleases() {
+        val json = "[" + listOf(release("v1.0.0", pre = false), release("v0.92.0-alpha", pre = true)).joinToString(",") + "]"
+        val best = ReleaseParser.pick(json, includePre = false)!!
+        assertEquals("1.0.0", best.version.toString()); assertFalse(best.prerelease)
+        assertTrue(best.version > Version.parse("0.92.0-alpha")!!)
+    }
+
+    @Test fun theInstalledStableVersionIsNotOfferedAgain() {
+        val json = "[" + release("v1.0.0", pre = false) + "]"
+        assertFalse(ReleaseParser.pick(json, includePre = false)!!.version > Version.parse("1.0.0")!!)
+    }
 }

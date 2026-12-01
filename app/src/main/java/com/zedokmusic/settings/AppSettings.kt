@@ -54,7 +54,7 @@ object AppSettings {
     val outChannel = s("midiout.channel", 1)       // 1..16
     // Updates
     val updAuto = b("update.auto", true)           // look for a newer version once a day
-    val updPre = b("update.pre", true)             // every release so far is an alpha, so pre-releases count
+    val updPre = b("update.pre", false)            // from 1.0 on, only stable releases unless the user opts in (alpha testers still get 1.0.0: it is stable)
     // Display
     val keepOn = s("display.keepon", 0)            // 0 never, 1 while playing, 2 always
     val orientation = s("display.orientation", 2)  // 0 automatic (rotates with the phone), 1 portrait, 2 landscape; landscape without rotation by default
