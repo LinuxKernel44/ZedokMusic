@@ -144,6 +144,7 @@ fun DawScreen(vm: DawViewModel) {
         "new" -> NameDialog("New project", vm.suggestProjectName(), "Create", "Your current project is saved first.", { vm.newProject(it) }, { dialog = null })
         "open" -> ProjectsDialog(vm) { dialog = null }
         "help" -> HelpDialog { dialog = null }
+        "demo" -> DemoDialog({ vm.openDemo(it); dialog = null }, { dialog = null })
         "saveas" -> NameDialog("Save as", vm.suggestProjectName(), "Save", "Creates a new project folder with a copy of this project's samples and presets.", { vm.saveAs(it) }, { dialog = null })
         "rename" -> NameDialog("Rename project", vm.projectName, "Rename", null, { vm.renameProject(it) }, { dialog = null })
         "version" -> { LaunchedEffect(Unit) { vm.saveNewVersion(); dialog = null } }
@@ -231,6 +232,7 @@ private fun Transport(vm: DawViewModel, compact: Boolean, oneRow: Boolean, keys:
                 DropdownMenuItem(text = { Text(vm.redoLabel?.let { "Redo: $it" } ?: "Redo") }, enabled = vm.redoLabel != null, onClick = { fileMenu = false; vm.redo() })
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text("New project…") }, onClick = { fileMenu = false; onProject("new") })
+                DropdownMenuItem(text = { Text("Open demo…") }, onClick = { fileMenu = false; onProject("demo") })
                 DropdownMenuItem(text = { Text("Open project…") }, onClick = { fileMenu = false; onProject("open") })
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text("Save") }, onClick = { fileMenu = false; onSave() })

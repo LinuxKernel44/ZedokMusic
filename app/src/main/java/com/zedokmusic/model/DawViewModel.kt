@@ -2184,7 +2184,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     fun projects(): List<ProjectStore.Info> = store?.list() ?: emptyList()
 
     /** Saves, empties the workspace and makes [name] current; the project is then loaded (or created empty). */
-    private fun switchProject(name: String, create: Boolean) {
+    private fun switchProject(name: String, create: Boolean, populate: (() -> Unit)? = null) {
         if (projectBusy) return
         projectBusy = true
         if (recording) stopRecording()
@@ -2196,6 +2196,7 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
             // Track ids are only reused after the removed tracks' plugin hosts are gone.
             if (e.trackIdsUsed() > 100) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { kotlinx.coroutines.delay(3500) }; e.resetTrackIds() }
             if (create) { store?.create(name); store?.file(name)?.let { write(it) } } else load()  // a new project exists on disk at once
+            if (create && populate != null) { populate(); store?.file(name)?.let { write(it) } }
             selected = tracks.firstOrNull(); dirty = false; projectBusy = false
         }
     }
@@ -2217,6 +2218,23 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     fun suggestProjectName(): String = store?.nextProjectName() ?: "Project_1"
     /** Bumped for each new project: the screen then goes back to its starting layout (tab, on-screen keys, octave). */
     var newProjectRevision by mutableIntStateOf(0); private set
+    /** Opens a demo project (File → Open demo…) as a new project of its own, so nothing of yours is touched. */
+    fun openDemo(d: Demos.Demo) {
+        val s = store ?: return
+        newProjectRevision++
+        switchProject(s.uniqueName("Demo - " + d.title), create = true) {
+            changeBpm(d.bpm); setScale(d.root, d.scaleType)
+            val infos = nativePlugins()
+            for (part in d.parts) {
+                val info = infos.firstOrNull { it.path == part.plugin } ?: continue
+                addInstrument(info); val t = selected ?: continue
+                renameTrack(t, part.name)
+                part.preset?.let { pn -> nativeId(t)?.let { id -> presetLibrary.all(id).firstOrNull { it.name == pn }?.let { applyPreset(t, it) } } }
+                addNotes(t, part.notes)
+            }
+            clearHistory()
+        }
+    }
     fun newProject(name: String) { val s = store ?: return; newProjectRevision++; switchProject(s.uniqueName(name), create = true) }
     fun openProject(name: String) { if (name != projectName && store?.exists(name) == true) switchProject(name, create = false) }
     /** Re-reads the current project from disk (after restoring a backup). */

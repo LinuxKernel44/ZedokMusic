@@ -91,3 +91,21 @@ private val TOPICS = listOf(
         },
         confirmButton = { TextButton(onDismiss) { Text("Close") } })
 }
+
+@Composable fun DemoDialog(onPick: (com.zedokmusic.model.Demos.Demo) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Zk.panel, title = { Text("Open a demo") },
+        text = {
+            Column {
+                Text("Each demo opens as a new project of its own, so your work is never touched. Change anything you like.", color = Zk.dim, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                com.zedokmusic.model.Demos.all.forEach { d ->
+                    Column(Modifier.fillMaxWidth().clickable { onPick(d) }.padding(vertical = 10.dp)) {
+                        Text(d.title, color = Zk.accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(d.blurb, color = Zk.dim, fontSize = 13.sp)
+                    }
+                    HorizontalDivider(color = Zk.line)
+                }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Close") } })
+}
