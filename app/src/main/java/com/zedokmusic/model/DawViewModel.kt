@@ -2011,6 +2011,38 @@ class DawViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     var exporting by mutableStateOf(false); private set
+    // ---------- mastering: measure the whole mix and set the master volume to a target loudness ----------
+    var measured by mutableStateOf<MixMeasure?>(null); private set
+    var measuring by mutableStateOf(false); private set
+    var masterNote by mutableStateOf(""); private set
+    /** Renders the whole mix (master effects and volume included) to a scratch file and reads its integrated loudness and true peak. */
+    fun measureMix() {
+        if (measuring || exporting) return
+        val to = fr(songBeats()) + 2 * 48000L
+        if (to <= 0 || tracks.all { notesOnTimeline(it).isEmpty() && it.clips.isEmpty() }) { masterNote = "Nothing to measure: add notes or clips first."; return }
+        e.pause(); playing = false; measuring = true; masterNote = ""
+        val f = File(getApplication<Application>().cacheDir, "measure_tmp.wav")
+        Thread {
+            var m: MixMeasure? = null; var note = ""
+            try {
+                if (e.renderEncoded(f.absolutePath, 0L, to, 2, 0, 2, -14f, 0)) {
+                    val i = e.exportInfo()
+                    if (i.size >= 6 && i[0] != 0f) m = MixMeasure(i[2], i[4] - i[1]) else note = "The mix is silent or too short to measure."
+                } else note = "Measuring failed."
+            } catch (ex: Throwable) { note = "Measuring failed: ${ex.message}" }
+            f.delete()
+            main.post { measured = m; measuring = false; masterNote = note }
+        }.start()
+    }
+    /** Moves the master volume so that the mix measured by [measureMix] reaches [target] LUFS (as far as the true-peak ceiling allows). */
+    fun matchMasterTo(target: Float) {
+        val m = measured ?: return
+        val p = Mastering.plan(m, target, masterGain)
+        setMaster(p.newMaster)
+        measured = MixMeasure(p.lufsAfter, p.peakAfter)
+        masterNote = "Master volume %+.1f dB: now about %.1f LUFS, true peak %.1f dBTP.".format(p.gainDb, p.lufsAfter, p.peakAfter) +
+            if (p.reached) "" else " The peaks stop it short of %.0f LUFS (true peak must stay under -1 dBTP): tame them with a limiter on the master (preset Streaming Ready).".format(target)
+    }
     /**
      * Renders to Exports/. [range] 0 = whole project (+2 s tail), 1 = loop region. [format] 0 = WAV 16-bit, 1 = WAV 24-bit, 2 = WAV float,
      * 3 = AAC (.m4a, 256 kbps), 4/5 = FLAC 16/24-bit, 6/7 = MP3 320/192 kbps. [stems]: one file per track instead of the mix.

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -50,6 +51,19 @@ fun MeterDialog(vm: DawViewModel, onDismiss: () -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Big("Range", lufs(v[3]), "LU"); Big("True peak", lufs(v[4]), "dBTP"); Big("Sample peak", lufs(v[5]), "dBFS")
             }
+            Spacer(Modifier.height(12.dp))
+            Text("Mastering", color = Zk.text, fontWeight = FontWeight.SemiBold)
+            Text("Renders the whole mix once to measure it, then sets the master volume to a target loudness. The true peak stays under -1 dBTP.", color = Zk.dim, fontSize = 12.sp)
+            OutlinedButton({ vm.measureMix() }, enabled = !vm.measuring) { Text(if (vm.measuring) "Measuring…" else "Measure the whole mix") }
+            vm.measured?.let { m ->
+                Text("Whole mix: %.1f LUFS, true peak %.1f dBTP".format(m.lufs, m.truePeak), fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton({ vm.matchMasterTo(-14f) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("−14 streaming", fontSize = 12.sp) }
+                    OutlinedButton({ vm.matchMasterTo(-9f) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("−9 loud", fontSize = 12.sp) }
+                    OutlinedButton({ vm.matchMasterTo(-23f) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("−23 broadcast", fontSize = 12.sp) }
+                }
+            }
+            if (vm.masterNote.isNotBlank()) Text(vm.masterNote, color = Zk.dim, fontSize = 12.sp)
             Spacer(Modifier.height(12.dp))
             Text("Phase correlation  " + "%+.2f".format(v[6]) + if (v[6] < 0f) "  (out of phase)" else "", color = Zk.dim, fontSize = 12.sp)
             Canvas(Modifier.fillMaxWidth().height(14.dp)) {
