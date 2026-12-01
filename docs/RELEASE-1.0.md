@@ -10,14 +10,14 @@ Legend: **[me]** = I can do it and verify it; **[you]** = needs your hands, ears
 | # | Item | Who | State |
 |---|---|---|---|
 | A1 | `tools/test-all.sh` fully green (native DSP, engine golden, presets, JVM) | me | ✅ 2026-12-01: 196 JVM tests, native tests ok. Re-run on the release commit. |
-| A2 | The **release APK itself** is the one tested on the phone (not only the debug build): install it over the previous alpha, open a project, play, export, save, reopen | me | ⬜ |
+| A2 | The **release APK itself** is the one tested on the phone (not only the debug build): install it over the previous alpha, open a project, play, export, save, reopen | me | 🟡 ✅ for 0.92.0-alpha and the current tree (release-signed APK built locally, installed over, opened, a demo project opened and played, no error). Must be repeated on the exact 1.0.0 APK on release day. |
 | A3 | **Upgrade path**: the 1.0.0 APK installs over 0.92.0-alpha and over an old alpha (same signing key since 0.1.0 — checked: same SHA-256 certificate on 0.1.0 and 0.92.0), `versionCode` higher, projects of every format 1…15 still open (17 witness projects in `app/src/test/resources/projects`) | me | ✅ 2026-12-01: release 0.91.0-alpha APK installed, launched, then 0.92.0-alpha installed over it with `adb install -r` (no uninstall), launched, no crash. Key and 17 witnesses ✅. Still to do on the 1.0.0 APK itself. |
 | A4 | **Fresh install** on a clean state (`pm clear`): first launch, permissions, workspace folder, the installer flow for Windows plugins, no crash | me | ✅ 2026-12-01 (release 0.92.0 APK, after uninstall): runtime install, storage permission, folder picker (new folder), Windows environment creation, main screen, no FATAL in logcat. Installing a real Windows plugin from scratch ⬜ |
 | A5 | **Listening test** (presets of the 8 native plugins: ✅ listened to by the user 2026-12-01, all good). Remaining: Presets of the 8 native plugins, a mix with effects, export WAV/FLAC/MP3/AAC, the mastering helper. Report anything that crackles, clips or sounds wrong | you | ⬜ |
 | A6 | **FL Studio opens the exported .flp** (the open point since 0.86.0): open it with its WAV files beside it and tell me FL's exact message if it refuses or shows something wrong. If it cannot be tested, the FLP export ships labelled "experimental" | you | ⬜ |
 | A7 | **A second device** (different phone / Android version): audio output, MIDI, storage permissions with `targetSdk 28`. If there is none, the release notes say "tested on one device (Galaxy S10, Android 12)" | you | ⬜ |
-| A8 | **No known crash** open: a pass with `adb logcat` over a long session (30 min of use, many plugins, many edits) with no `FATAL`, no ANR | me | ⬜ |
-| A9 | **Data safety**: autosave and backup work, a project is never lost by an import, an export or a crash (kill the app during a save and reopen) | me | ⬜ |
+| A8 | **No known crash** open: a pass with `adb logcat` over a long session (30 min of use, many plugins, many edits) with no `FATAL`, no ANR | me | 🟡 2026-12-01: ~40 000 random touch events (Monkey: 8 000 + 30 000 + 20×2 000 in chunks, app relaunched between chunks, `logcat` kept): **no crash (`FATAL`), no native signal**. **Two ANRs** in the chunked run: one trace read (main thread busy 20 s inside Compose's ripple pool while the injector hammered the screen; not our code, not reproduced by hand), the other trace lost; one chunk ended with the app process gone, cause unknown. Not a 30-minute human-paced session: still to do on release day (play a demo for 30 min, `logcat`). |
+| A9 | **Data safety**: autosave and backup work, a project is never lost by an import, an export or a crash (kill the app during a save and reopen) | me | ✅ code: project and user-preset files are now written to `.tmp`, synced, then moved over atomically (3 tests incl. a leftover `.tmp`); a project that fails to load is locked (never saved over) and the message points to File → Project info & backups; backups every 10 min, 20 kept. ⬜ not done: killing the app during a real save on the phone (the atomic move makes a half-written file impossible, but it was not demonstrated). |
 
 ## B. Release content (what 1.0.0 says it is)
 
@@ -35,12 +35,12 @@ Legend: **[me]** = I can do it and verify it; **[you]** = needs your hands, ears
 
 | # | Item | Who | State |
 |---|---|---|---|
-| C1 | **Performance** (roadmap 10.1): CPU of the engine with 8 native plugins + 2 Wine hosts, memory after a long session, project load time; document the safe limits | me | ⬜ |
-| C2 | **Touch targets and layout** (10.4): portrait and landscape, small and big screens (emulated), every dialog scrolls and keeps its buttons visible (the MIDI dialog is tight in landscape) | me | ⬜ |
-| C3 | **Settings → reset** and the first-run defaults reviewed (orientation, immersive, latency) | me | ⬜ |
+| C1 | **Performance** (roadmap 10.1): CPU of the engine with 8 native plugins + 2 Wine hosts, memory after a long session, project load time; document the safe limits | me | 🟡 2026-12-01, S10, demo (3 native instruments, 100 BPM) playing: audio thread ≈ 52 % of one core, UI main thread ≈ 40 %, render thread ≈ 33 %, 0 xruns at 6 ms, memory ≈ 109 MB PSS. Not measured: 8 native plugins + 2 Wine hosts together, project load time. |
+| C2 | **Touch targets and layout** (10.4): portrait and landscape, small and big screens (emulated), every dialog scrolls and keeps its buttons visible (the MIDI dialog is tight in landscape) | me | 🟡 portrait and landscape main screen seen on the S10 (portrait wraps the toolbar to two rows, fine); dialogs (Help, demo, MIDI) scroll. Not tried: other screen sizes. |
+| C3 | **Settings → reset** and the first-run defaults reviewed (orientation, immersive, latency) | me | ✅ defaults reviewed (landscape, full screen, notch, latency, MIDI out clock only when a device is chosen, updates stable-only); reset-all exists. |
 | C4 | **Keyboard shortcuts** (10.3) for a physical keyboard: only if time; not a blocker | me | ⬜ |
-| C5 | Dead or half-finished UI removed (anything that says "alpha", "not done yet", a button that does nothing) | me | ⬜ |
-| C6 | Static pass: `./gradlew lint` errors, no `TODO`/`FIXME` left in user paths, strings reviewed (UI stays US English) | me | ⬜ |
+| C5 | Dead or half-finished UI removed (anything that says "alpha", "not done yet", a button that does nothing) | me | ✅ grep for alpha / not done / coming soon / placeholder in the UI strings: nothing left. |
+| C6 | Static pass: `./gradlew lint` errors, no `TODO`/`FIXME` left in user paths, strings reviewed (UI stays US English) | me | ✅ `lintRelease`: the one error fixed (LocalActivity); 46 warnings left (KTX style, dependency versions, the X11 socket folder permissions inside private storage: reviewed, fine); no TODO/FIXME in our code. |
 
 ## D. Release day sequence
 
