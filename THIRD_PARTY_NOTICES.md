@@ -59,3 +59,32 @@ that is the only change. Credit: "Salamander Grand Piano by Alexander Holm, CC B
 
 The CLAP plugin interface headers by Alexandre Bique and contributors (https://github.com/free-audio/clap, version 1.2.2), under the MIT license (text in
 `native/host/clap_inc/clap/LICENSE`). They are compiled into `zhost.exe` (the Windows-side plugin host that runs under Wine) so that it can host `.clap` plugins.
+
+## Other libraries inside the Winlator 11.2 rootfs (audit of 2026-12-01)
+
+`app/src/main/assets/root.tar.zst` is the unmodified Winlator 11.2 rootfs (apart from the install prefix, see above). Besides the components in the
+table, it contains the following libraries, which Wine uses for media, networking and fonts. Licenses are those of the upstream projects; the exact
+build configuration of each binary is the one of the Winlator release and has **not** been re-verified here. Their sources are available from the
+projects and from the Winlator release page (https://github.com/brunodev85/winlator/releases), and on request through this repository's issues.
+
+| Component | License of the upstream project |
+|---|---|
+| GStreamer core, base, good, bad, ugly plugins (`libgst*`) | LGPL-2.1-or-later |
+| gst-libav (`libgstlibav`, FFmpeg libraries) | LGPL-2.1-or-later (FFmpeg can be built GPL; not verified for this build) |
+| libmpeg2 (`libmpeg2`, `libgstmpeg2dec`) | **GPL-2.0-or-later** |
+| Fraunhofer FDK AAC (`libfdk_aac`, `libgstfdkaac`) | Fraunhofer FDK AAC license (free for use; carries its own patent notice) |
+| mpg123 (`libmpg123`, `libout123`, `libsyn123`) | LGPL-2.1 |
+| GnuTLS, Nettle / Hogweed, libgcrypt, libgpg-error | LGPL-2.1-or-later / LGPL-3.0 and GPL-2.0 dual for Nettle |
+| MIT Kerberos (`libkrb5`, `libgssapi_krb5`, `libk5crypto`, …) | BSD-style (MIT) |
+| FreeType, fontconfig, libpng, libjpeg | FreeType License or GPL-2; MIT-style; libpng license; IJG / BSD |
+| GLib, GObject, GIO | LGPL-2.1-or-later |
+| PulseAudio client libraries, libsndfile, libogg | LGPL-2.1-or-later; LGPL-2.1-or-later; BSD-3-Clause |
+| brotli, bzip2, zlib, libX11 and the other libX* | MIT; BSD-style; zlib; MIT |
+
+These are separate shared libraries loaded by Wine and are not linked into ZedokMusic's own code. The two entries to watch for a future release are
+**libmpeg2 (GPL)** and **FDK AAC** (its license is not GPL-compatible): if they cannot be justified, the rootfs should be rebuilt without them.
+
+## Other bundled components
+
+- **DXVK** 2.4.1 (zlib license), **Mesa** lavapipe and Turnip (MIT), **LLVM** 20.1 (Apache-2.0 with LLVM exceptions): see the table.
+- **Zedok presets, factory patterns and the code of the Zedok plugins** are original to this project (MIT). The FLAC encoder is written for this project.

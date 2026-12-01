@@ -325,7 +325,7 @@ private fun fmt(b: Long) = if (b >= 1L shl 30) "%.1f GB".format(b / 1073741824.0
             Text("ZedokMusic is MIT-licensed. It bundles, as separate programs or libraries:", color = Zk.dim, fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
             listOf("Wine 10.10 — LGPL-2.1+", "Box64 0.4.4 — MIT", "GNU C Library (aarch64) — LGPL-2.1+", "Winlator 11.2 runtime — MIT", "Oboe 1.10 — Apache-2.0", "Zstandard — BSD-3-Clause",
-                "LAME 3.100 (MP3) — LGPL-2.1", "SoundTouch 2.3.3 (time stretch) — LGPL-2.1", "Steinberg VST 3 interfaces — MIT", "Xvfb, xkbcomp and X.Org libraries — MIT/BSD-style", "AndroidX, Jetpack Compose, Material 3 — Apache-2.0")
+                "LAME 3.100 (MP3) — LGPL-2.1", "SoundTouch 2.3.3 (time stretch) — LGPL-2.1", "Steinberg VST 3 interfaces — MIT", "Xvfb, xkbcomp and X.Org libraries — MIT/BSD-style", "DXVK 2.4.1 — zlib", "Mesa (lavapipe, Turnip) — MIT", "GStreamer, FFmpeg, GnuTLS, FreeType, mpg123 and other libraries of the Windows runtime — LGPL, GPL (libmpeg2), BSD, MIT", "Salamander Grand Piano V3 by Alexander Holm (Zedok Piano sounds) — CC BY 3.0", "stb_vorbis — public domain", "CLAP headers — MIT", "AndroidX, Jetpack Compose, Material 3 — Apache-2.0")
                 .forEach { Text("• $it", color = Zk.text, fontSize = 13.sp, modifier = Modifier.padding(vertical = 2.dp)) }
             Spacer(Modifier.height(8.dp))
             Text("Full list, sources and license texts: THIRD_PARTY_NOTICES.md in the project repository. VST is a trademark of Steinberg Media Technologies GmbH.", color = Zk.dim, fontSize = 12.sp)
