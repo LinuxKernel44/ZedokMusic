@@ -311,6 +311,7 @@ private fun fmt(b: Long) = if (b >= 1L shl 30) "%.1f GB".format(b / 1073741824.0
 @Composable private fun AboutSection() {
     val ctx = LocalContext.current
     var licenses by remember { mutableStateOf(false) }
+    var help by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?" }
     InfoRow("ZedokMusic", version)
@@ -318,6 +319,8 @@ private fun fmt(b: Long) = if (b >= 1L shl 30) "%.1f GB".format(b / 1073741824.0
     ActionRow("Project page", "Source code, releases and bug reports on GitHub.", "Open") {
         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/LinuxKernel44/ZedokMusic")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
+    ActionRow("Help", "First steps, how each part works, file formats and limits, and what to do when something goes wrong.", "Open") { help = true }
+    if (help) HelpDialog { help = false }
     ActionRow("Open-source licenses", "Wine, Box64, Oboe, LAME, SoundTouch and the other components inside the app.", "View") { licenses = true }
     ActionRow("Reset all settings", "Puts every setting back to its default. Your projects are not touched.", "Reset…", danger = true) { confirmReset = true }
     if (licenses) AlertDialog(onDismissRequest = { licenses = false }, containerColor = Zk.panel, title = { Text("Open-source licenses") }, text = {

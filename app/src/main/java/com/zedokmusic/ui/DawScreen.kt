@@ -143,6 +143,7 @@ fun DawScreen(vm: DawViewModel) {
         "exports" -> ExportsDialog(vm) { dialog = null }
         "new" -> NameDialog("New project", vm.suggestProjectName(), "Create", "Your current project is saved first.", { vm.newProject(it) }, { dialog = null })
         "open" -> ProjectsDialog(vm) { dialog = null }
+        "help" -> HelpDialog { dialog = null }
         "saveas" -> NameDialog("Save as", vm.suggestProjectName(), "Save", "Creates a new project folder with a copy of this project's samples and presets.", { vm.saveAs(it) }, { dialog = null })
         "rename" -> NameDialog("Rename project", vm.projectName, "Rename", null, { vm.renameProject(it) }, { dialog = null })
         "version" -> { LaunchedEffect(Unit) { vm.saveNewVersion(); dialog = null } }
@@ -248,6 +249,7 @@ private fun Transport(vm: DawViewModel, compact: Boolean, oneRow: Boolean, keys:
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text("Collect samples into project") }, onClick = { fileMenu = false; onProject("collect") })
                 DropdownMenuItem(text = { Text("Project info & backups…") }, onClick = { fileMenu = false; onProject("info") })
+                DropdownMenuItem(text = { Text("Help…") }, onClick = { fileMenu = false; onProject("help") })
             }
         }
         Box {
