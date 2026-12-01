@@ -241,11 +241,11 @@ Risques : FLP (légal : rétro-ingénierie d'interopérabilité, ne pas copier d
 ## Phase 10 — Finition et dette
 
 - [ ] **10.1 Performances** : profilage (CPU moteur, mémoire, temps de chargement), seuils par appareil.
-- [ ] **10.2 Documentation** : README, `docs/`, aide dans l'application, exemples de projets.
+- [x] **10.2 Documentation** (1.0 en préparation) : README réécrit (résumé) + `docs/CHANGELOG.md` (journal détaillé), aide dans l'application (File → Help, 12 sujets), deux projets de démonstration (File → Open demo). Non relus à l'oreille/par l'utilisateur.
 - [ ] **10.3 Raccourcis clavier configurables** (clavier physique/BT), curseurs de défilement.
 - [ ] **10.4 Accessibilité et ergonomie** : tailles tactiles, retours haptiques, thèmes.
 - [x] **10.5 Tests** (commande unique `tools/test-all.sh` ; les « projets témoins » restent à étoffer) : suite hors ligne exécutable d'une commande, scénarios de non-régression audio, projets témoins.
-- [ ] **10.6 Autres idées FL** (selon retours) : piste vidéo, mastering, MPE, MIDI out, sync d'horloge ; faits : tempo tap, MIDI learn (CC).
+- [x] **10.6 Autres idées FL** (selon retours) : faits : tempo tap, MIDI learn (CC), MIDI out (USB, Bluetooth), sync d'horloge en entrée, aide au mastering. **Abandonnés pour l'instant (décision du 2026-12-01) : piste vidéo, MPE.** MIDI jamais piloté par du vrai matériel.
 
 ---
 
