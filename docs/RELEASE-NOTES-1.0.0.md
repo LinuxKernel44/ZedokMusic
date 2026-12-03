@@ -8,7 +8,7 @@ Used as the GitHub release body. Final edits depend on the open items in `docs/R
 
 **ZedokMusic 1.0.0 — the first stable release.**
 
-A digital audio workstation for Android: patterns and a playlist, piano roll, step sequencer, mixer with buses, sends and effect chains, automation, audio clips with a full audio editor, eight built-in instruments and effects with about 460 presets, and the ability to run real Windows plugins (VST3, VST2, CLAP) through Wine and Box64.
+A digital audio workstation for Android: patterns and a playlist, piano roll, step sequencer, mixer with buses, sends and effect chains, automation, audio clips with a full audio editor, eight built-in instruments and effects with about 660 presets, and the ability to run real Windows plugins (VST3, VST2, CLAP) through Wine and Box64.
 
 ### Since the 0.x alphas
 - Everything of the alphas is here, plus, in the last versions: MIDI learn, MIDI clock in, MIDI out (USB and Bluetooth), a mastering helper (measure the mix, set the master to −14 / −9 / −23 LUFS), tempo tap, Standard MIDI File and FL Studio exports, `.flp` import, project zip.
@@ -43,7 +43,7 @@ APK SHA-256 is in `SHA256SUMS`. Signing certificate SHA-256: `2bedf7a21d5c4ddada
 
 **ZedokMusic 1.0.0 — la première version stable.**
 
-Une station audio numérique pour Android : patterns et playlist, piano roll, séquenceur pas à pas, table de mixage avec bus, envois et chaînes d'effets, automation, clips audio avec éditeur audio complet, huit instruments et effets intégrés avec environ 460 préréglages, et la possibilité de faire tourner de vrais plugins Windows (VST3, VST2, CLAP) via Wine et Box64.
+Une station audio numérique pour Android : patterns et playlist, piano roll, séquenceur pas à pas, table de mixage avec bus, envois et chaînes d'effets, automation, clips audio avec éditeur audio complet, huit instruments et effets intégrés avec environ 660 préréglages, et la possibilité de faire tourner de vrais plugins Windows (VST3, VST2, CLAP) via Wine et Box64.
 
 ### Depuis les alphas 0.x
 - Tout ce que contenaient les alphas, plus dans les dernières versions : MIDI learn, horloge MIDI en entrée, sortie MIDI (USB et Bluetooth), aide au mastering (mesurer le mix, régler le master à −14 / −9 / −23 LUFS), tap tempo, exports MIDI et FL Studio, import `.flp`, zip de projet.

@@ -95,6 +95,14 @@ int main(int argc, char** argv) {
                 const float cur = specs[og].toReal(vals[og]); vals[og] = specs[og].toNorm(std::min(specs[og].hi, std::max(specs[og].lo, cur + (float)db)));
             }
         } else if (id == "space") { double inR = 0, outR = 0; Measure m = renderFx(*p, vals, 3.0, &inR, &outR); peak = m.peak; bad = m.bad; rms = outR; }
+        else if (p->isInstrument() && vol >= 0 && pd.category == "Drum") {
+            // one-shot percussion: the sustained-chord RMS is meaningless, so bring one hit's peak to about -6 dBFS
+            for (int pass = 0; pass < 4; pass++) {
+                Measure m = render(*p, vals, {60}, 1.0, 0.5); peak = m.peak; rms = m.rms; bad = m.bad; if (peak < 1e-5) break;
+                const double db = 20 * std::log10(0.5 / peak); if (std::fabs(db) < 0.3) break;
+                const float cur = specs[vol].toReal(vals[vol]); vals[vol] = specs[vol].toNorm(std::min(specs[vol].hi, std::max(specs[vol].lo, cur + (float)db)));
+            }
+        }
         else if (p->isInstrument() && vol >= 0) {
             const bool low = pd.category == "Bass";
             const std::vector<int> notes = low ? std::vector<int>{36} : std::vector<int>{57, 64, 69};
