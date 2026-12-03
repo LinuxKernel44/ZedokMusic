@@ -31,6 +31,10 @@ grep -rlaF "$OLD" rf | while read -r f; do
 done
 if grep -rlaF "$OLD" rf >/dev/null; then echo "prefix still present somewhere"; fi
 chmod -R u+rwX rf
+# Licensing: drop the two components that are not MIT/LGPL-compatible and that no audio plugin needs
+# (libmpeg2 is GPL, FDK AAC has its own non-GPL-compatible licence). Nothing else in the rootfs links to them.
+rm -f rf/usr/lib/libmpeg2.so* rf/usr/lib/libmpeg2convert.so* rf/usr/lib/libfdk_aac.so* \
+      rf/usr/lib/gstreamer-1.0/libgstmpeg2dec.so rf/usr/lib/gstreamer-1.0/libgstfdkaac.so
 # GUI overlay (Xvfb + shims): built from Ubuntu packages, merged after the prefix rewrite.
 RF="$WORK/rf" WORK="$WORK" "$HERE/tools/build-gui-overlay.sh"
 cp -a "$WORK/gui-overlay/." rf/
@@ -39,5 +43,5 @@ RF="$WORK/rf" WORK="$WORK" "$HERE/tools/build-gpu-overlay.sh"
 cp -a "$WORK/gpu-overlay/." rf/
 chmod -R u+rwX rf
 tar --numeric-owner --owner=0 --group=0 -C rf -cf - . | zstd -19 -T0 -q -f -o "$OUT/root.tar.zst"
-echo "6" > "$OUT/root.version"
+echo "7" > "$OUT/root.version"
 ls -la "$OUT"

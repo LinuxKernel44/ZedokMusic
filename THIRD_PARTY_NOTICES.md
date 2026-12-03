@@ -62,7 +62,7 @@ The CLAP plugin interface headers by Alexandre Bique and contributors (https://g
 
 ## Other libraries inside the Winlator 11.2 rootfs (audit of 2026-12-01)
 
-`app/src/main/assets/root.tar.zst` is the unmodified Winlator 11.2 rootfs (apart from the install prefix, see above). Besides the components in the
+`app/src/main/assets/root.tar.zst` is the Winlator 11.2 rootfs with the install prefix rewritten (see above) and **libmpeg2 (GPL) and Fraunhofer FDK AAC removed** (rootfs version 7; see `tools/build-rootfs.sh`). Besides the components in the
 table, it contains the following libraries, which Wine uses for media, networking and fonts. Licenses are those of the upstream projects; the exact
 build configuration of each binary is the one of the Winlator release and has **not** been re-verified here. Their sources are available from the
 projects and from the Winlator release page (https://github.com/brunodev85/winlator/releases), and on request through this repository's issues.
@@ -71,8 +71,6 @@ projects and from the Winlator release page (https://github.com/brunodev85/winla
 |---|---|
 | GStreamer core, base, good, bad, ugly plugins (`libgst*`) | LGPL-2.1-or-later |
 | gst-libav (`libgstlibav`, FFmpeg libraries) | LGPL-2.1-or-later (FFmpeg can be built GPL; not verified for this build) |
-| libmpeg2 (`libmpeg2`, `libgstmpeg2dec`) | **GPL-2.0-or-later** |
-| Fraunhofer FDK AAC (`libfdk_aac`, `libgstfdkaac`) | Fraunhofer FDK AAC license (free for use; carries its own patent notice) |
 | mpg123 (`libmpg123`, `libout123`, `libsyn123`) | LGPL-2.1 |
 | GnuTLS, Nettle / Hogweed, libgcrypt, libgpg-error | LGPL-2.1-or-later / LGPL-3.0 and GPL-2.0 dual for Nettle |
 | MIT Kerberos (`libkrb5`, `libgssapi_krb5`, `libk5crypto`, …) | BSD-style (MIT) |
@@ -81,8 +79,7 @@ projects and from the Winlator release page (https://github.com/brunodev85/winla
 | PulseAudio client libraries, libsndfile, libogg | LGPL-2.1-or-later; LGPL-2.1-or-later; BSD-3-Clause |
 | brotli, bzip2, zlib, libX11 and the other libX* | MIT; BSD-style; zlib; MIT |
 
-These are separate shared libraries loaded by Wine and are not linked into ZedokMusic's own code. The two entries to watch for a future release are
-**libmpeg2 (GPL)** and **FDK AAC** (its license is not GPL-compatible): if they cannot be justified, the rootfs should be rebuilt without them.
+These are separate shared libraries loaded by Wine and are not linked into ZedokMusic's own code. libmpeg2 (GPL) and FDK AAC (a licence that is not GPL-compatible) were in the Winlator rootfs and have been removed from ours; the consequence is that Windows software run under Wine cannot decode MPEG-2 video or AAC through GStreamer (audio plugins do not need either; ZedokMusic's own AAC export uses Android's encoder).
 
 ## Other bundled components
 
