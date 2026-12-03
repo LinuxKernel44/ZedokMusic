@@ -12,11 +12,12 @@ A digital audio workstation for Android: patterns and a playlist, piano roll, st
 
 ### Since the 0.x alphas
 - Everything of the alphas is here, plus, in the last versions: MIDI learn, MIDI clock in, MIDI out (USB and Bluetooth), a mastering helper (measure the mix, set the master to −14 / −9 / −23 LUFS), tempo tap, Standard MIDI File and FL Studio exports, `.flp` import, project zip.
+- Licensing: the Windows runtime no longer contains libmpeg2 (GPL) or FDK AAC; Windows software cannot decode MPEG-2 video or AAC through GStreamer (audio plugins do not need it).
 - New in 1.0: an in-app **Help** (File → Help…), **demo projects** (File → Open demo…), safer saving (project files are written atomically and a project that fails to open is never overwritten), updates offer **stable releases only** by default (Settings → Updates).
 - The full feature log is in `docs/CHANGELOG.md`.
 
 ### Updating
-It installs over any earlier alpha (same signing key since 0.1.0); your projects and settings are kept. Back up your ZedokMusic folder first if your work matters (File → Export project (zip) for one project).
+It installs over any earlier alpha (same signing key since 0.1.0); your projects and settings are kept. The first launch reinstalls the bundled Windows runtime (a few minutes; Windows plugins you installed are kept). Back up your ZedokMusic folder first if your work matters (File → Export project (zip) for one project).
 
 ### What has been tested
 Galaxy S10, Android 12: install, update, first launch, playback, editing, export, Windows plugin hosting, the built-in plugins and their presets (listened to), 200+ automated tests (DSP against reference signals, project formats 1 to 15, MIDI, mastering, updater), a random-input stress run with no crash.
@@ -46,11 +47,12 @@ Une station audio numérique pour Android : patterns et playlist, piano roll, s�
 
 ### Depuis les alphas 0.x
 - Tout ce que contenaient les alphas, plus dans les dernières versions : MIDI learn, horloge MIDI en entrée, sortie MIDI (USB et Bluetooth), aide au mastering (mesurer le mix, régler le master à −14 / −9 / −23 LUFS), tap tempo, exports MIDI et FL Studio, import `.flp`, zip de projet.
+- Licences : le runtime Windows ne contient plus libmpeg2 (GPL) ni FDK AAC ; les logiciels Windows ne peuvent plus décoder le MPEG-2 vidéo ni l'AAC via GStreamer (les plugins audio n'en ont pas besoin).
 - Nouveautés de la 1.0 : une **aide** dans l'appli (File → Help…), des **projets de démonstration** (File → Open demo…), une sauvegarde plus sûre (fichiers projet écrits de façon atomique, un projet qui ne s'ouvre pas n'est jamais écrasé), et les mises à jour ne proposent par défaut que les **versions stables** (Settings → Updates).
 - Le journal complet des fonctions est dans `docs/CHANGELOG.md`.
 
 ### Mise à jour
-Elle s'installe par-dessus n'importe quelle alpha (même clé de signature depuis la 0.1.0) ; projets et réglages sont conservés. Sauvegarde ton dossier ZedokMusic avant si ton travail compte (File → Export project (zip) pour un projet).
+Elle s'installe par-dessus n'importe quelle alpha (même clé de signature depuis la 0.1.0) ; projets et réglages sont conservés. Au premier lancement, le runtime Windows intégré est réinstallé (quelques minutes ; les plugins Windows déjà installés sont conservés). Sauvegarde ton dossier ZedokMusic avant si ton travail compte (File → Export project (zip) pour un projet).
 
 ### Ce qui a été testé
 Galaxy S10, Android 12 : installation, mise à jour, premier lancement, lecture, édition, export, hébergement de plugins Windows, plugins intégrés et leurs préréglages (écoutés), plus de 200 tests automatiques (DSP sur signaux de référence, formats de projet 1 à 15, MIDI, mastering, mise à jour), un test de stress en entrées aléatoires sans plantage.

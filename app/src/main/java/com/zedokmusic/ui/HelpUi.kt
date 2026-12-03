@@ -17,7 +17,7 @@ private val TOPICS = listOf(
     HelpTopic("First steps", listOf(
         "1. Add → Instrument track…: pick one of the Zedok instruments (Hybrid, Grain, Sampler, Piano, Drums, Bank) or a Windows plugin.",
         "2. Tap the pattern of the track to open the piano roll and write notes. The keyboard button plays the instrument with your finger.",
-        "3. Press play. The tabs on the left are Tracks (arrangement), Rack (step sequencer), Piano, Mixer, Plugin (the instrument's own screen) and Auto (automation).",
+        "3. Press play. The tabs at the bottom are Tracks (arrangement), Rack (step sequencer), Piano, Mixer, Plugin (the instrument's own screen) and Auto (automation).",
         "4. File → Save. The project is also saved automatically, and File → Project info & backups lets you restore an older copy.",
         "New projects start at 130 BPM in C minor. Tap the BPM to change the tempo (there is a Tap button too).")),
     HelpTopic("Tracks, patterns and the playlist", listOf(
