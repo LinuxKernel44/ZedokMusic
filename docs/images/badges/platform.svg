@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="223" height="40" viewBox="0 0 223 40" role="img" aria-label="Android 9+ · arm64">
+  <rect width="223" height="40" rx="20" fill="#1B2230"/>
+  <circle cx="20" cy="20" r="15" fill="#3DDC84" fill-opacity="0.18"/>
+  <text x="20" y="25" text-anchor="middle" font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="14" font-weight="700" fill="#3DDC84">64</text>
+  <text x="44" y="25" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="700" fill="#3DDC84">Android 9+ · arm64</text>
+</svg>

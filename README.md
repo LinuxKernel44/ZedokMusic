@@ -7,21 +7,23 @@
 <p align="center"><b>A digital audio workstation for Android, with real Windows plugins.</b></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin">
-  <img src="https://img.shields.io/badge/C%2B%2B-00599C?style=for-the-badge&logo=cplusplus&logoColor=white" alt="C++">
-  <img src="https://img.shields.io/badge/C-A8B9CC?style=for-the-badge&logo=c&logoColor=black" alt="C">
-  <img src="https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose">
-  <img src="https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=black" alt="Android">
-  <img src="https://img.shields.io/badge/Gradle-02303A?style=for-the-badge&logo=gradle&logoColor=white" alt="Gradle">
-  <img src="https://img.shields.io/badge/CMake-064F8C?style=for-the-badge&logo=cmake&logoColor=white" alt="CMake">
-  <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python">
-  <img src="https://img.shields.io/badge/Shell-4EAA25?style=for-the-badge&logo=gnubash&logoColor=white" alt="Shell">
+  <img src="docs/images/badges/kotlin.svg" alt="Kotlin" height="40">
+  <img src="docs/images/badges/cpp.svg" alt="C++" height="40">
+  <img src="docs/images/badges/c.svg" alt="C" height="40">
+  <img src="docs/images/badges/compose.svg" alt="Jetpack Compose" height="40">
+  <img src="docs/images/badges/android.svg" alt="Android" height="40">
 </p>
 
 <p align="center">
-  <a href="../../releases"><img src="https://img.shields.io/github/v/release/LinuxKernel44/ZedokMusic?include_prereleases&style=flat-square&label=release" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/platform-Android%209%2B%20(arm64)-3DDC84?style=flat-square" alt="Android 9+ arm64">
+  <img src="docs/images/badges/gradle.svg" alt="Gradle" height="40">
+  <img src="docs/images/badges/cmake.svg" alt="CMake" height="40">
+  <img src="docs/images/badges/python.svg" alt="Python" height="40">
+  <img src="docs/images/badges/shell.svg" alt="Shell" height="40">
+</p>
+
+<p align="center">
+  <img src="docs/images/badges/license.svg" alt="MIT license" height="40">
+  <img src="docs/images/badges/platform.svg" alt="Android 9+ arm64" height="40">
 </p>
 
 ZedokMusic is a digital audio workstation for Android, in the spirit of FL Studio: patterns and a playlist, piano roll, mixer with buses and sends, automation, eight built-in instruments and effects, and the ability to run **real Windows plugins** (VST3, VST2, CLAP) through Wine and Box64.
