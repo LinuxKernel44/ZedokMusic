@@ -1,6 +1,30 @@
-# ZedokMusic
+<p align="center">
+  <img src="docs/images/logo.svg" alt="ZedokMusic logo" width="160" height="160">
+</p>
 
-A digital audio workstation for Android, in the spirit of FL Studio: patterns and a playlist, piano roll, mixer with buses and sends, automation, eight built-in instruments and effects, and the ability to run **real Windows plugins** (VST3, VST2, CLAP) through Wine and Box64.
+<h1 align="center">ZedokMusic</h1>
+
+<p align="center"><b>A digital audio workstation for Android, with real Windows plugins.</b></p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin">
+  <img src="https://img.shields.io/badge/C%2B%2B-00599C?style=for-the-badge&logo=cplusplus&logoColor=white" alt="C++">
+  <img src="https://img.shields.io/badge/C-A8B9CC?style=for-the-badge&logo=c&logoColor=black" alt="C">
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose">
+  <img src="https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=black" alt="Android">
+  <img src="https://img.shields.io/badge/Gradle-02303A?style=for-the-badge&logo=gradle&logoColor=white" alt="Gradle">
+  <img src="https://img.shields.io/badge/CMake-064F8C?style=for-the-badge&logo=cmake&logoColor=white" alt="CMake">
+  <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/Shell-4EAA25?style=for-the-badge&logo=gnubash&logoColor=white" alt="Shell">
+</p>
+
+<p align="center">
+  <a href="../../releases"><img src="https://img.shields.io/github/v/release/LinuxKernel44/ZedokMusic?include_prereleases&style=flat-square&label=release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/platform-Android%209%2B%20(arm64)-3DDC84?style=flat-square" alt="Android 9+ arm64">
+</p>
+
+ZedokMusic is a digital audio workstation for Android, in the spirit of FL Studio: patterns and a playlist, piano roll, mixer with buses and sends, automation, eight built-in instruments and effects, and the ability to run **real Windows plugins** (VST3, VST2, CLAP) through Wine and Box64.
 
 > **Status: version 1.0 (preparation).** It runs end to end on a Galaxy S10 (Android 12). See *What is tested and what is not* before relying on it for something important.
 
@@ -15,7 +39,7 @@ The full, version-by-version log of every feature is in [docs/CHANGELOG.md](docs
 
 **Sound** (built in, no Windows runtime needed)
 - **Zedok Hybrid** (analog / wavetable / FM synth), **Zedok Grain** (granular), **Zedok Sampler** (slices, loops, envelopes, time-stretch), **Zedok Piano** (sampled concert grand), **Zedok Drums** (synth + sample kits), **Zedok Bank** (SFZ, SoundFont, Decent Sampler), and the effects **Zedok EQ + Comp**, **Zedok Space** (reverb, delay), **Zedok Color** (chorus, phaser, saturation…).
-- About 425 factory presets, a preset browser with search, favourites, A/B and your own presets. Details: [docs/native-plugins.md](docs/native-plugins.md).
+- About 660 factory presets, a preset browser with search, favourites, A/B and your own presets. Details: [docs/native-plugins.md](docs/native-plugins.md).
 - Windows plugins: **VST3**, **VST2** and **CLAP** (64-bit `.dll` / `.vst3` / `.clap`), with their own editor, parameters, MIDI and automation. Direct3D plugins use DXVK on Vulkan.
 
 **Audio**
