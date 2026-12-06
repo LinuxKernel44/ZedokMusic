@@ -56,7 +56,7 @@ private val TOPICS = listOf(
     HelpTopic("Export and moving to other software", listOf(
         "File → Export audio: WAV (16/24-bit or float), FLAC, MP3 or AAC (.m4a), the whole project or the loop region, as a full mix or one file per track. Results are in Exports; File → Exported files plays, shares or deletes them.",
         "Level at export: as it is, peak to −1 dBFS, or a loudness target (−14 LUFS for streaming and others).",
-        "File → Export MIDI / Import MIDI. File → Export for FL Studio writes a folder with a WAV per track, the MIDI and an .flp file; the .flp has not been tested in FL Studio itself, so treat it as experimental.",
+        "File → Export MIDI / Import MIDI. File → Export for FL Studio writes a folder with a WAV per track, the MIDI and an .flp file; the .flp opens in FL Studio 2026.2 (tested on small projects) but its channels are empty Samplers, and a project that starts in a time signature other than 4/4 shows 4/4 bars in FL Studio; the WAV files and the MIDI are the most complete way to move a project.",
         "File → Export project (zip) / Import project (zip) moves a whole project, with its samples and presets, to another phone.")),
     HelpTopic("Loudness and mastering", listOf(
         "Mixer → Master → LUFS opens the loudness meter (momentary, short-term, integrated, range, true peak) and a spectrum.",

@@ -14,7 +14,7 @@ import java.nio.ByteOrder
  *
  * What it writes: tempo, time signature, title; patterns with their notes; one channel per instrument track (a Sampler channel without a sample: the user chooses the instrument in FL Studio)
  * and one audio-clip channel per audio file; the playlist (pattern blocks and audio clips); markers and time-signature markers.
- * What it does not write: plugins and their presets, the mixer, automation (tempo changes, lanes), effects. Nobody has opened a file made by it in FL Studio yet unless the changelog says so.
+ * What it does not write: plugins and their presets, the mixer, automation (tempo changes, lanes), effects. Opened in FL Studio 2026.2 on 2026-12-06 (four small projects, no message): the initial time signature (events 17 and 18) is not applied there, a signature marker later in the song is.
  */
 object Flp {
     const val BUILD = 2576
